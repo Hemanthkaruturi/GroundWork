@@ -43,6 +43,7 @@ DOC_GLOBS = [
     ".groundwork/*",
     "specs/*",
     "bugs/*",
+    "requests/*",
     "DECISIONS/*",
     "CONTRACTS/*",
     "docs/*",
@@ -327,6 +328,52 @@ def min_signoffs(meta: dict) -> int:
     return 2 if str(meta.get("classification") or "").strip() == "api" else 1
 
 
+def named_approvers(meta: dict) -> list[str]:
+    """Optional named ``approvers:`` list from document front matter."""
+    return [str(x).strip() for x in list_of(meta, "approvers") if str(x).strip()]
+
+
+def approver_matches(who: str, allowed: list[str], ctx: Ctx) -> bool:
+    """True when ``who`` matches any name in ``allowed`` directly or via PROJECT.md alias resolution."""
+    w = (who or "").strip()
+    if not w:
+        return False
+    allowed_low = {a.strip().lower() for a in allowed if a.strip()}
+    if w.lower() in allowed_low:
+        return True
+    import groundwork_people as P
+
+    ppl = P.people(ctx)
+    if not ppl:
+        return False
+    wp = P.resolve(ppl, w)
+    if wp is None:
+        return False
+    return any(
+        (ap := P.resolve(ppl, a)) is not None and ap.name == wp.name for a in allowed
+    )
+
+
+def effective_needed(meta: dict) -> int | None:
+    """Number of sign-offs needed, honoring named ``approvers:`` when present."""
+    approvers = named_approvers(meta)
+    if not approvers:
+        return signoffs_needed(meta)
+    if "signoffs_required" in meta:
+        n = signoffs_needed(meta)
+        return min(len(approvers), n) if n is not None else None
+    return len(approvers)
+
+
+def _counted_signoffs(signers: list[str], meta: dict, ctx: Ctx) -> int:
+    approvers = named_approvers(meta)
+    if not approvers:
+        return len(set(signers))
+    return sum(
+        1 for a in approvers if any(approver_matches(s, [a], ctx) for s in signers)
+    )
+
+
 def signoffs_label(st: DocState) -> str:
     """'1/2' for display, or '1/? (signoffs_required invalid)'."""
     n = len(set(st.signers))
@@ -354,7 +401,7 @@ def doc_state(path: Path, ctx: Ctx) -> DocState:
         return DocState(path, False, "missing", [], 1, 0, {})
     text = path.read_text(encoding="utf-8")
     meta, body = split_fm(text)
-    needed = signoffs_needed(meta)
+    needed = effective_needed(meta)
     root = owner_root(path, ctx)
     rel = path.resolve().relative_to(root.resolve()).as_posix()
     rec = load_approvals(root).get(rel)
@@ -362,10 +409,9 @@ def doc_state(path: Path, ctx: Ctx) -> DocState:
     placeholders = len(PLACEHOLDER.findall(body))
     if rec and rec.get("hash") == body_hash(text):
         # a malformed count (needed is None) is never satisfied, whatever the record holds
+        done_cnt = _counted_signoffs(signers, meta, ctx)
         status = (
-            "approved"
-            if needed is not None and len(set(signers)) >= needed
-            else "in-review"
+            "approved" if needed is not None and done_cnt >= needed else "in-review"
         )
     elif rec:
         status, signers = "stale", []  # edited since it was approved
@@ -380,27 +426,76 @@ def changes_count(text: str) -> int:
     return len(re.findall(r"^\s*[-*] ", m.group(1), re.MULTILINE)) if m else 0
 
 
-def approve_preflight(path: Path, ctx: Ctx) -> str | None:
+def append_change_note(text: str, note: str) -> str:
+    """Insert a dated line into ``## Changes`` (creating the section if missing)."""
+    entry = f"- {time.strftime('%F')}: {note.strip()}"
+    lines = text.replace("\r\n", "\n").splitlines()
+    for idx, line in enumerate(lines):
+        if re.match(r"^## Changes\b", line.strip(), re.IGNORECASE):
+            ins = idx + 1
+            while ins < len(lines) and lines[ins].strip() == "":
+                ins += 1
+            lines.insert(ins, entry)
+            return "\n".join(lines).rstrip("\n") + "\n"
+    return text.rstrip("\n") + f"\n\n## Changes\n\n{entry}\n"
+
+
+def _open_questions_problem(path: Path, ctx: Ctx, meta: dict, body: str) -> str | None:
+    import groundwork_requests as RQ
+
+    qs = RQ.open_questions(body)
+    if qs:
+        return f"{path.name}: {len(qs)} open question(s) still need answers before approving."
+    from_req = str(meta.get("from_request") or "").strip()
+    if from_req:
+        req_path = RQ.find_request(ctx, from_req)
+        if req_path and req_path.is_file():
+            rmeta, rbody = split_fm(req_path.read_text(encoding="utf-8"))
+            rqs = RQ.open_questions(rbody)
+            if rqs or str(rmeta.get("status") or "").strip().lower() == "questions":
+                n = len(rqs) or 1
+                return f"{path.name}: originating request {from_req} still has {n} open question(s) awaiting answers."
+    return None
+
+
+def approve_preflight(
+    path: Path,
+    ctx: Ctx,
+    who: str | None = None,
+    expect_hash: str | None = None,
+    change_note: str | None = None,
+) -> str | None:
     """Why ``path`` cannot be approved right now, or None. Behavioural content is judged from the
     body only; the front matter supplies the metadata that belongs there (origin, owner, id)."""
     path = Path(path).resolve()
     if not path.is_file():
         return f"no such document: {path}"
     text = path.read_text(encoding="utf-8")
-    meta, _ = split_fm(text)
+    meta, body = split_fm(text)
     if not meta:
         return f"{path.name} has no front matter; it is not a governed document"
-    if signoffs_needed(meta) is None:
+    if effective_needed(meta) is None:
         return (
             f"{path.name}: signoffs_required must be a whole number "
             f"(now '{str(meta.get('signoffs_required') or '').strip()}')"
         )
+    if expect_hash and expect_hash != body_hash(text):
+        return (
+            f"{path.name}: document changed since you opened it "
+            f"(expected {expect_hash[:12]}, now {body_hash(text)[:12]}). Reload and review before approving."
+        )
+    approvers = named_approvers(meta)
+    if approvers and who is not None and not approver_matches(who, approvers, ctx):
+        return f"{path.name}: only named approvers ({', '.join(approvers)}) may approve this document"
     st = doc_state(path, ctx)
     if st.placeholders:
         return (
             f"{path.name} still has {st.placeholders} [TODO]/[NEEDS CLARIFICATION] "
             "marker(s). Resolve them before approval."
         )
+    q_err = _open_questions_problem(path, ctx, meta, body)
+    if q_err:
+        return q_err
     if path.name == "spec.md":
         if is_imported(meta):
             return (
@@ -426,12 +521,14 @@ def approve_preflight(path: Path, ctx: Ctx) -> str | None:
     root = owner_root(path, ctx)
     rel = path.relative_to(root.resolve()).as_posix()
     rec = load_approvals(root).get(rel)
+    has_note = bool(change_note and change_note.strip())
     # A spec that was approved and then changed may be re-approved only with the change explained.
     if (
         rec
         and rec.get("hash") != body_hash(text)
         and path.name == "spec.md"
         and changes_count(text) <= rec.get("changes", 0)
+        and not has_note
     ):
         return (
             "this spec was approved before and has changed since. Record what changed and why as a dated line under "
@@ -441,12 +538,28 @@ def approve_preflight(path: Path, ctx: Ctx) -> str | None:
     return None
 
 
-def approve(path: Path, ctx: Ctx, who: str | None = None) -> DocState:
+def approve(
+    path: Path,
+    ctx: Ctx,
+    who: str | None = None,
+    via: str | None = None,
+    expect_hash: str | None = None,
+    change_note: str | None = None,
+) -> DocState:
     path = Path(path).resolve()
-    why = approve_preflight(path, ctx)
+    resolved_who = who or signer()
+    why = approve_preflight(
+        path,
+        ctx,
+        who=resolved_who,
+        expect_hash=expect_hash,
+        change_note=change_note,
+    )
     if why:
         raise SystemExit(why)
     text = path.read_text(encoding="utf-8")
+    if change_note and change_note.strip():
+        text = append_change_note(text, change_note.strip())
     meta, _ = split_fm(text)
     root = owner_root(path, ctx)
     rel = path.relative_to(root.resolve()).as_posix()
@@ -455,15 +568,27 @@ def approve(path: Path, ctx: Ctx, who: str | None = None) -> DocState:
     rec = store.get(rel)
     if not rec or rec.get("hash") != h:
         rec = {"hash": h, "signers": [], "changes": changes_count(text)}
-    who = who or signer()
-    if who not in [s["who"] for s in rec["signers"]]:
-        rec["signers"].append({"who": who, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+    approvers = named_approvers(meta)
+    already = (
+        any(approver_matches(resolved_who, [s["who"]], ctx) for s in rec["signers"])
+        if approvers
+        else resolved_who in [s["who"] for s in rec["signers"]]
+    )
+    if not already:
+        entry: dict[str, str] = {
+            "who": resolved_who,
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        }
+        if via:
+            entry["via"] = via
+        rec["signers"].append(entry)
     store[rel] = rec
     f = _approvals_file(root)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
-    needed = signoffs_needed(meta)
-    done = needed is not None and len({s["who"] for s in rec["signers"]}) >= needed
+    needed = effective_needed(meta)
+    done_cnt = _counted_signoffs([s["who"] for s in rec["signers"]], meta, ctx)
+    done = needed is not None and done_cnt >= needed
     path.write_text(
         set_fm(
             text,

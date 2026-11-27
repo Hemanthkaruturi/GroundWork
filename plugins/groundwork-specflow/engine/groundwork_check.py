@@ -30,6 +30,7 @@ import groundwork_overlap as O
 import groundwork_people as PP
 import groundwork_quality as Q
 import groundwork_relations as R
+import groundwork_requests as RQ
 import groundwork_secrets as S
 import groundwork_submodules as SM
 
@@ -737,9 +738,42 @@ def _tasks(r: Report, fdir: Path, text: str, frs: list[str], known: set[str]) ->
     blocks = re.split(r"(?m)^(?=- \[[ x~]\] \*\*T\d+\*\*)", text)[1:]
     covered: set[str] = set()
     ids: list[str] = []
+    ctx = C.detect(fdir)
+    ppl = PP.people(ctx)
+    manual_pat = re.compile(
+        r"\b(?:by hand|manual(?:ly)?|go-live|sign-?off|browser look|buy a plan|credentials)\b",
+        re.IGNORECASE,
+    )
     for b in blocks:
         tid = re.search(r"\*\*(T\d+)\*\*", b).group(1)
         ids.append(tid)
+        wm = re.search(
+            r"^\s*-\s*\*\*Waiting on:\*\*\s*(.+)$", b, re.MULTILINE | re.IGNORECASE
+        )
+        if wm:
+            raw_w = re.sub(r"\s*\([^)]*\)\s*$", "", wm.group(1)).strip()
+            if (
+                raw_w
+                and not C.PLACEHOLDER.search(raw_w)
+                and ppl
+                and PP.resolve(ppl, raw_w) is None
+            ):
+                r.warn(
+                    "GW127",
+                    fdir / "tasks.md",
+                    f"{tid} Waiting on: '{raw_w}' is not listed under 'Who works on what' in PROJECT.md",
+                    "use a name from PROJECT.md or add that person there",
+                )
+        else:
+            first_line = b.splitlines()[0] if b.splitlines() else b
+            unchecked = bool(re.match(r"^- \[[ ~]\]", first_line))
+            if unchecked and (tid == "T902" or manual_pat.search(first_line)):
+                r.warn(
+                    "GW128",
+                    fdir / "tasks.md",
+                    f"{tid} describes a manual/human action with no `Waiting on:` person",
+                    "add a `  - **Waiting on:** <person>` sub-bullet so handoffs are visible",
+                )
         if int(tid[1:]) >= 900:
             continue
         for field in ("Files", "Done when", "Covers"):
@@ -968,6 +1002,27 @@ def check_ownership(ctx: C.Ctx, r: Report) -> None:
                         "implemented but nobody is recorded as `support`",
                         f"groundwork.py record support --ref {fdir.name} --who <name>",
                     )
+    # GW130: named approvers across RFCs (including repo-owned RFCs) and features
+    approver_docs = [(st.path, st.meta) for st in C.rfcs(ctx)]
+    if ctx.level in ("repo", "standalone"):
+        for fdir in C.feature_dirs(ctx):
+            sp = fdir / "spec.md"
+            if sp.is_file():
+                approver_docs.append((sp, C.doc_state(sp, ctx).meta))
+    seen_app_paths: set[Path] = set()
+    for path, meta in approver_docs:
+        pr = path.resolve()
+        if pr in seen_app_paths:
+            continue
+        seen_app_paths.add(pr)
+        for name in C.named_approvers(meta):
+            if ppl and PP.resolve(ppl, name) is None:
+                r.warn(
+                    "GW130",
+                    path,
+                    f"`approvers`: '{name}' is not listed under 'Who works on what' in PROJECT.md",
+                    "list that approver under 'Who works on what' in PROJECT.md",
+                )
 
 
 def check_brevity(ctx: C.Ctx, r: Report) -> None:
@@ -1211,6 +1266,35 @@ def check_approval_records(ctx: C.Ctx, r: Report) -> None:
                 )
 
 
+def check_requests(ctx: C.Ctx, r: Report) -> None:
+    """GW129: converted requests resolve to a target that links back via ``from_request``."""
+    base = ctx.workspace if ctx.level == "workspace" else ctx.repo
+    if not base:
+        return
+    for rp in RQ.request_paths(base):
+        ri = RQ.request_info(rp)
+        if ri["raw_status"] != "converted":
+            continue
+        conv = ri["converted_to"]
+        ok, target = RQ.target_exists(ctx, conv)
+        if not conv or not ok or target is None:
+            r.warn(
+                "GW129",
+                rp,
+                f"{ri['id']} is marked converted ('{conv}') but target document was not found",
+                "set converted_to to the resulting RFC, spec, or bug",
+            )
+            continue
+        tmeta, _ = C.split_fm(target.read_text(encoding="utf-8", errors="replace"))
+        if str(tmeta.get("from_request") or "").strip().upper() != ri["id"].upper():
+            r.warn(
+                "GW129",
+                rp,
+                f"{ri['id']} points to {conv}, which has no `from_request: {ri['id']}` backlink",
+                f"add `from_request: {ri['id']}` to {conv}'s front matter",
+            )
+
+
 # --- entry points ---------------------------------------------------------------------
 
 
@@ -1235,6 +1319,7 @@ def check_ctx(ctx: C.Ctx, r: Report, seen: set[Path]) -> None:
     check_changes(ctx, r)
     check_hooks(ctx, r)
     check_approval_records(ctx, r)
+    check_requests(ctx, r)
     if ctx.level == "workspace":
         for path, msg, hint in SM.problems(ctx.workspace):
             r.warn("GW006", path, msg, hint)

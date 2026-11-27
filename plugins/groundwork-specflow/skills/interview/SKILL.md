@@ -19,7 +19,7 @@ Do **not** start designing, writing an RFC or touching code until the interview 
 
 ## Before anything else: what kind of request is this?
 - **A defect in existing behaviour** ("X is broken", "it should do Y but does Z") → stop; use the **fix-bug** skill.
-- **Continues something in flight** (the context lists IN FLIGHT items) → use the **resume** skill.
+- **Continues something in flight** (the context lists IN FLIGHT items, or an open `requests/REQ-NNNN-*.md` request from `board`) → use the **resume** skill, or read the request in `requests/` first. If a non-technical stakeholder submitted `REQ-NNNN`, write follow-up choices under `## Questions for <name>` (so `status: questions` alerts the requester) and once answered pass `--from-request REQ-NNNN` when running `new-rfc`.
 - **New or changed behaviour** → continue below.
 
 ## Persist as you go (so a closed session loses nothing)
@@ -47,7 +47,7 @@ If the user asks you a question instead of answering one, answer it in a sentenc
 5. Stop only when you could hand the RFC to a stranger and they would build the right thing. Then do the **read-back**: in your own words, and in the RFC's "Read-back" block, list what is **Confirmed**, the remaining **Tensions**, the **Open decisions**, and the **Docs to update** after approval. Ask the user to confirm it (picker: Looks right / Change something) and get an explicit "yes, that's it".
 
 ## Ownership (always ask — it decides whom to contact later)
-With the picker (options from PROJECT.md's people table, plus "Someone else"): **who requested this** (and where the request came from: ticket, email, meeting — record it as `request_source` in the RFC), **who will own it** (default: the person you are talking to), and — if already known — **who will support it after release**. Record with `groundwork.py record requested|owner|support --ref <ref> --who "<name>"`; new RFCs/features already set the owner to the git identity. The responsible person is always a human.
+With the picker (options from PROJECT.md's people table, plus "Someone else"): **who requested this** (and where the request came from: ticket, email, meeting, or `REQ-NNNN` — record it as `request_source` or `from_request` in the RFC), **who will own it** (default: the person you are talking to), **who should approve it** (`approvers:` in front matter, when specific people must sign off), and — if already known — **who will support it after release**. Record with `groundwork.py record requested|owner|support --ref <ref> --who "<name>"`; new RFCs/features already set the owner to the git identity. The responsible person is always a human.
 
 ## Relationship to existing work (always ask — it changes the process)
 Search the existing specs and RFCs first (`groundwork.py board --all`, `groundwork.py deps <feature>`, grep `specs/` in every repo the change may touch), then ask, with the candidates as options:

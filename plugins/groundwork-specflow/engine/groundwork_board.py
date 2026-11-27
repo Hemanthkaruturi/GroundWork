@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import groundwork_bugs as B
 import groundwork_core as C
+import groundwork_requests as RQ
 
 SKILL_FOR = {
     "rfc": "write-rfc",
@@ -26,6 +28,7 @@ SKILL_FOR = {
     "handover": "handover",
     "deps": "resume",
     "bug": "fix-bug",
+    "request": "interview",
     "classify": "baseline",
     "baseline": "baseline",
 }
@@ -59,7 +62,67 @@ class Work:
         )
 
 
-def _newest(p: Path) -> float:
+def git_file_dates(root: Path, max_commits: int = 1000) -> dict[str, float]:
+    """Single-pass git log returning {repo-relative POSIX path: newest commit epoch seconds}."""
+    if not root or not (root / ".git").exists():
+        return {}
+    try:
+        res = subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-C",
+                str(root),
+                "log",
+                f"-n{max_commits}",
+                "--format=%ct",
+                "--name-only",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if res.returncode != 0:
+        return {}
+    dates: dict[str, float] = {}
+    cur_ts = 0.0
+    for raw in res.stdout.splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        if s.isdigit():
+            cur_ts = float(s)
+        elif cur_ts > 0.0 and s not in dates:
+            dates[s] = cur_ts
+    return dates
+
+
+def _newest(
+    p: Path, dates: dict[str, float] | None = None, root: Path | None = None
+) -> float:
+    if dates and root:
+        try:
+            rel = p.resolve().relative_to(root.resolve()).as_posix()
+            if p.is_file():
+                if rel in dates:
+                    return dates[rel]
+            elif p.is_dir():
+                pref = rel.rstrip("/") + "/"
+                hits = [
+                    dt
+                    for fpath, dt in dates.items()
+                    if fpath == rel or fpath.startswith(pref)
+                ]
+                if hits:
+                    return max(hits)
+        except ValueError:
+            pass
     try:
         files = [p] if p.is_file() else [f for f in p.rglob("*") if f.is_file()]
         return max((f.stat().st_mtime for f in files), default=0.0)
@@ -100,6 +163,16 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
     out: list[Work] = []
     repos = _contexts(ctx)
     prefix = ctx.level == "workspace"
+    git_dates: dict[Path, dict[str, float]] = {}
+
+    def _dates_for(root: Path | None) -> tuple[dict[str, float], Path | None]:
+        if not root:
+            return {}, None
+        rkey = root.resolve()
+        if rkey not in git_dates:
+            git_dates[rkey] = git_file_dates(rkey)
+        return git_dates[rkey], rkey
+
     # every spec's RFC citation, for "does this RFC have a spec yet?" (keyed by the RFC file: a repo
     # and the workspace each number their own RFCs)
     cited: dict[Path, list[str]] = {}
@@ -169,6 +242,7 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
             if par is not None and not C.doc_state(par, oc).approved:
                 nxt = f"get {pref} approved first; this repo RFC is its share"
                 blocked = [pref]
+            oc_dates, oc_root = _dates_for(oc.rfc_home)
             out.append(
                 Work(
                     "rfc",
@@ -177,12 +251,13 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                     state,
                     nxt,
                     "write-rfc" if r.placeholders else "resume",
-                    _newest(r.path),
+                    _newest(r.path, oc_dates, oc_root),
                     blocked_by=blocked,
                     owner=str(r.meta.get("owner", "")),
                 )
             )
         elif cross and not cited.get(key) and not children.get(key):
+            oc_dates, oc_root = _dates_for(oc.rfc_home)
             out.append(
                 Work(
                     "rfc",
@@ -191,11 +266,12 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                     "approved — no repo RFC yet",
                     f"in each repo it touches, write that repo's RFC: new-rfc <slug> --parent {rid} (write-rfc skill)",
                     "write-rfc",
-                    _newest(r.path),
+                    _newest(r.path, oc_dates, oc_root),
                     owner=str(r.meta.get("owner", "")),
                 )
             )
         elif not cross and not cited.get(key):
+            oc_dates, oc_root = _dates_for(oc.rfc_home)
             out.append(
                 Work(
                     "rfc",
@@ -204,11 +280,12 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                     "approved — no spec yet",
                     "write the spec in this repo (write-spec skill)",
                     "write-spec",
-                    _newest(r.path),
+                    _newest(r.path, oc_dates, oc_root),
                     owner=str(r.meta.get("owner", "")),
                 )
             )
         elif include_done:
+            oc_dates, oc_root = _dates_for(oc.rfc_home)
             done = ["specs: " + ", ".join(cited[key])] if cited.get(key) else []
             done += (
                 ["repo RFCs: " + ", ".join(children[key])] if children.get(key) else []
@@ -221,12 +298,13 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                     "approved, " + "; ".join(done),
                     "",
                     "",
-                    _newest(r.path),
+                    _newest(r.path, oc_dates, oc_root),
                 )
             )
     for rc in repos:
         rname = rc.repo.name
         act = C.active_slug(rc)
+        rc_dates, rc_root = _dates_for(rc.repo)
         for fdir in C.feature_dirs(rc):
             if not (fdir / "spec.md").is_file():
                 continue
@@ -244,7 +322,7 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                         st.detail,
                         "" if st.ok else C.INSTRUCTIONS.get(st.key, ""),
                         "baseline",
-                        _newest(fdir),
+                        _newest(fdir, rc_dates, rc_root),
                         repo=rname,
                         owner=str(meta.get("owner", "")),
                     )
@@ -273,7 +351,7 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                     state,
                     nxt,
                     SKILL_FOR.get(phase, "resume"),
-                    _newest(fdir),
+                    _newest(fdir, rc_dates, rc_root),
                     active=(act == fdir.name),
                     note=last_note(fdir),
                     blocked_by=blocked,
@@ -294,12 +372,64 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
                     f"{b.status} ({b.classification})",
                     b.next,
                     "fix-bug",
-                    _newest(bp),
+                    _newest(bp, rc_dates, rc_root),
                     active=(abug == bp.stem),
                     repo=rname,
                     owner=str(
                         C.split_fm(bp.read_text(encoding="utf-8"))[0].get("owner", "")
                     ),
+                )
+            )
+    # Non-technical requests (`requests/REQ-NNNN-*.md`)
+    req_roots: list[tuple[Path, str]] = []
+    if ctx.workspace:
+        req_roots.append((ctx.workspace, ""))
+    for rc in repos:
+        if rc.repo and rc.repo not in [r for r, _ in req_roots]:
+            req_roots.append((rc.repo, f"{rc.repo.name}/" if prefix else ""))
+    for req_root, rpre in req_roots:
+        rdates, rroot = _dates_for(req_root)
+        for rp in RQ.request_paths(req_root):
+            ri = RQ.request_info(rp)
+            st = ri["status"]
+            if st in ("converted", "declined") and not include_done:
+                continue
+            req_id = ri["id"]
+            if st == "questions":
+                n_q = len(ri["unanswered"]) or len(ri["questions"])
+                state = (
+                    f"questions ({n_q} open) — waiting on "
+                    f"{ri['requested_by'] or 'requester'}"
+                )
+                nxt = f"answer questions (groundwork.py answer {req_id} --fields ...)"
+            elif st == "interviewing":
+                state = "interviewing"
+                nxt = f"finish interview and convert (new-rfc/new-bug --from-request {req_id})"
+            elif st == "converted":
+                state = f"converted -> {ri['converted_to']}"
+                nxt = ""
+            elif st == "declined":
+                reason = ri["declined_reason"]
+                state = "declined" + (f" ({reason})" if reason else "")
+                nxt = ""
+            else:
+                state = f"new ({ri['kind']}) — waiting for interview"
+                nxt = (
+                    "interview the requester (interview skill)"
+                    if ri["kind"] == "feature"
+                    else "triage bug request (fix-bug skill)"
+                )
+            out.append(
+                Work(
+                    "request",
+                    f"{rpre}{req_id}",
+                    f"{rpre}{req_id} {ri['title']}".strip(),
+                    state,
+                    nxt,
+                    "interview" if ri["kind"] == "feature" else "fix-bug",
+                    _newest(rp, rdates, rroot),
+                    repo=req_root.name,
+                    owner=ri["requested_by"],
                 )
             )
     out.sort(key=lambda w: (not w.active, -w.mtime))

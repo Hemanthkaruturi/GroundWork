@@ -22,6 +22,7 @@ Every question to the user goes through the `AskUserQuestion` tool (load it with
 4. Re-orient before touching anything: read `log.md` (the notes) and `changes.md` (changes made after the build), the item's documents (RFC / spec / plan / tasks / bug record), `groundwork.py deps <ref>` for what it depends on and what depends on it,
    and `git status` / `git log -5` for the code's real state. Use the code map the session start lists to go straight to the folders the work touches. **Do not redo finished steps and do not re-ask what is already recorded** — the RFC's §3 interview record holds every answer given so far.
 5. Continue with the skill the board names, from exactly where it stopped:
+   `request (new/interviewing)` → interview / fix-bug (pass `--from-request REQ-NNNN` when converting) · `request (questions)` → wait for requester answers (`groundwork.py answer REQ-NNNN`) ·
    `drafting` → interview / write-rfc · `in review` → ask the user to approve · `approved — no spec yet` → write-spec (in each repo the RFC touches) · `spec.md is draft` → write-spec ·
    `plan/tasks/evals` → write-plan / write-tasks / write-evals · `building` → implement · bug → fix-bug.
 6. **When you stop** — the user says they're leaving, the context is running out, or you are handing over — write down where you are:

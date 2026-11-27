@@ -61,6 +61,13 @@ class CheckBase(Base):
             ca(cwd, "record", "owner", "--ref", ref, "--who", "Lead Person")
         for f in self.fdir.glob("*.md"):
             fill(f)
+        tasks_path = self.fdir / "tasks.md"
+        tasks_path.write_text(
+            tasks_path.read_text(encoding="utf-8").replace(
+                "**Waiting on:** filled", "**Waiting on:** Lead Person"
+            ),
+            encoding="utf-8",
+        )
         ca(self.api, "approve", "RFC-0001", "--as", "lead")
         ca(self.api, "approve", str(self.fdir / "spec.md"), "--as", "lead")
         assert (

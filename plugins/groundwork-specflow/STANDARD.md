@@ -467,6 +467,10 @@ sections; they never invalidate a conforming project.
 | GW124 | W | `prettier` formats the repo but `.prettierignore` does not exclude GroundWork's documents (`groundwork.py quality ignore`) |
 | GW125 | W | A git hook from an older installer is pinned to an old engine |
 | GW126 | W | A bug claiming diagnosed or later lists no cases in §6 |
+| GW127 | W | A task's `Waiting on:` person is not listed in `PROJECT.md`'s people table |
+| GW128 | W | An unchecked manual/human task (e.g. `T902`) has no `Waiting on:` person |
+| GW129 | W | A `converted` request's target document is missing or lacks a `from_request` backlink |
+| GW130 | W | A person listed in `approvers:` is not listed in `PROJECT.md`'s people table |
 
 Unfinished documents are reported once (GW002/GW025) and otherwise skipped: a scaffold cannot
 yet be judged on shape. A finished document is held to the standard in full.
@@ -489,6 +493,9 @@ python3 <plugin>/engine/groundwork.py check --json     # machine-readable
 - `groundwork.py init` also records, in `.groundwork/discovery.json`: `surface` (HTTP route files, prefixes and mounts, CLI commands, schema files, API docs, with the scan's limits), `rules` (rule-shaped lines from the README, AGENTS, CLAUDE, CONTRIBUTING, constitutions and docs, with sources, possible conflicts and the CI gate commands), `capability_candidates` (clusters from routes, commands and workers, with suggested lifecycle and what is unconfirmed), `adoptable.specs` (legacy spec directories with their original status, companions, headings and task counts), `git.recent_subjects` and `scan` (limits, exclusions, unsupported patterns). All of it is evidence from bounded regex scans, never a decision, and never a claim of complete coverage.
 - `groundwork.py new-adr <slug> [--title T] [--rfc RFC-000N | --retrospective [--source PATH] [--decided-at DATE]]` creates an ADR in `DECISIONS/` and lists it in the index.
 - `groundwork.py new-contract <provider>-<topic> [--title T] [--provider P] [--consumers a,b] [--as-built]` creates a contract in the workspace's `CONTRACTS/` (a standalone repo's own).
+- `groundwork.py new-request --kind feature|bug --fields <file> [--attach <file>...] [--via S] [--json]` creates a structured request (`requests/REQ-NNNN-slug.md`) and `groundwork.py answer <REQ-NNNN> --fields <file> [--who NAME] [--via S] [--json]` records answers and advances status to `interviewing`. `new-rfc` and `new-bug` accept `--from-request REQ-NNNN` to record the link and mark the request `converted`.
+- `groundwork.py approve <doc...> [--as|--who NAME] [--via SURFACE] [--expect-hash HASH] [--change-note TEXT] [--json]` supports named `approvers:` lists, hash guardrails, atomic change-note re-approval, and machine-readable JSON output.
+- `groundwork.py export [path] [--json] [--paths] [--ref REF] [--sub-repo NAME=PATH ...]` exports schema `1.0` repository/workspace state (items, named approvals, `Waiting on:`, git dates/commits, events ledger, health, doctor stage, and redacted secret lines).
 - `groundwork.py submodules [status|init|skip] [--dry-run]` puts the workspace in git with its repos as submodules, or records that it stays a plain folder (§3a).
 - `groundwork.py doctor [--json]` is read-only. It places the project on a ladder — **0 Not started** (required docs missing) ·
   **1 Scaffolded** (unfinished, or non-conforming) · **2 Documented** (finished, conforming) · **3 Current** (confirmed, not stale) ·

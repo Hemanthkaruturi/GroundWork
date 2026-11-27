@@ -4,6 +4,7 @@ title: {{title}}
 status: draft
 classification: internal
 signoffs_required: 1
+approvers: []
 parent: {{parent}}
 requested_by:
 request_source:

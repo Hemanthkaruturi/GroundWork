@@ -45,6 +45,7 @@ import groundwork_core as C
 import groundwork_decisions as AD
 import groundwork_discover as D
 import groundwork_doctor as X
+import groundwork_export as EX
 import groundwork_feedback as FB
 import groundwork_fresh as F
 import groundwork_hooks as H
@@ -53,6 +54,7 @@ import groundwork_layout as L
 import groundwork_people as P
 import groundwork_quality as Q
 import groundwork_relations as R
+import groundwork_requests as RQ
 import groundwork_secrets as S
 import groundwork_stale as ST
 import groundwork_submodules as SM
@@ -591,6 +593,99 @@ def cmd_gate_bash(_a) -> None:
         deny(full, reason)
 
 
+def _waiting_on_you_lines(ctx: C.Ctx) -> list[str]:
+    """Collect tasks/questions with ``Waiting on:`` and documents needing review/approval."""
+    if ctx.level == "unknown":
+        return []
+    lines: list[str] = []
+    # Open request questions
+    req_roots = [r for r in (ctx.workspace, ctx.repo) if r]
+    seen_req: set[Path] = set()
+    for rr in req_roots:
+        for rp in RQ.request_paths(rr):
+            rpr = rp.resolve()
+            if rpr in seen_req:
+                continue
+            seen_req.add(rpr)
+            ri = RQ.request_info(rp)
+            if ri["status"] == "questions":
+                n_q = len(ri["unanswered"]) or len(ri["questions"])
+                lines.append(
+                    f"  {ri['id']} ({ri['title']}) — {n_q} open question(s) for "
+                    f"{ri['requested_by'] or 'requester'}"
+                )
+    # Waiting tasks and pending approvals in repos
+    repos = (
+        [C.detect(k, ctx.workspace) for k in C.child_repos(ctx.workspace)]
+        if ctx.level == "workspace"
+        else [ctx]
+    )
+    if ctx.level == "workspace":
+        for st in C.rfcs(ctx):
+            if not st.approved:
+                approvers = C.named_approvers(st.meta)
+                who = (
+                    ", ".join(
+                        a
+                        for a in approvers
+                        if not any(C.approver_matches(s, [a], ctx) for s in st.signers)
+                    )
+                    if approvers
+                    else f"{st.needed or 1} sign-off(s)"
+                )
+                lines.append(f"  {_shown(st.path, ctx)} — {st.status} (needs {who})")
+    for rc in repos:
+        if not rc.repo:
+            continue
+        for st in C.rfcs(rc):
+            if rc.level == "repo" and C.is_workspace_rfc(rc, st.path):
+                continue
+            if not st.approved:
+                approvers = C.named_approvers(st.meta)
+                who = (
+                    ", ".join(
+                        a
+                        for a in approvers
+                        if not any(C.approver_matches(s, [a], rc) for s in st.signers)
+                    )
+                    if approvers
+                    else f"{st.needed or 1} sign-off(s)"
+                )
+                lines.append(f"  {_shown(st.path, ctx)} — {st.status} (needs {who})")
+        for fdir in C.feature_dirs(rc):
+            tp = fdir / "tasks.md"
+            if tp.is_file():
+                tb = C.split_fm(tp.read_text(encoding="utf-8", errors="replace"))[1]
+                for t in EX._parse_tasks_list(tb):
+                    if (
+                        t["state"] != "done"
+                        and t["waiting_on"]
+                        and not C.PLACEHOLDER.search(t["waiting_on"])
+                    ):
+                        lines.append(
+                            f"  {fdir.name} {t['id']} — {t['waiting_on']}: "
+                            + (t["waiting_note"] or t["title"])
+                        )
+            sp = fdir / "spec.md"
+            if sp.is_file():
+                st = C.doc_state(sp, rc)
+                if not st.approved and not st.placeholders:
+                    approvers = C.named_approvers(st.meta)
+                    who = (
+                        ", ".join(
+                            a
+                            for a in approvers
+                            if not any(
+                                C.approver_matches(s, [a], rc) for s in st.signers
+                            )
+                        )
+                        if approvers
+                        else f"{st.needed or 1} sign-off(s)"
+                    )
+                    lines.append(f"  {_shown(sp, ctx)} — {st.status} (needs {who})")
+    return lines
+
+
 def cmd_status(a) -> None:
     ctx = C.detect(Path(a.path or Path.cwd()))
     print(describe(ctx))
@@ -610,6 +705,11 @@ def cmd_status(a) -> None:
             print(f"  {_shown(p, ctx)}")
             for line in ST.explain(p, ctx):
                 print(f"    {line}")
+    waiting = _waiting_on_you_lines(ctx)
+    if waiting:
+        print("\nWAITING ON YOU:")
+        for ln in waiting:
+            print(ln)
 
 
 def _shown(p: Path, ctx: C.Ctx) -> str:
@@ -633,6 +733,11 @@ def cmd_approve(a) -> None:
     """One or several documents. Every one is preflighted first; if any fails, none is recorded —
     each approval is still hashed and recorded on its own document."""
     refs = list(getattr(a, "docs", None) or [a.doc])
+    as_json = bool(getattr(a, "json", False))
+    via = getattr(a, "via", None)
+    expect_hash = getattr(a, "expect_hash", None)
+    change_note = getattr(a, "change_note", None)
+    resolved_who = a.who or C.signer()
     paths, seen, problems = [], set(), []
     for ref in refs:
         p = _resolve_doc(ref)
@@ -645,33 +750,84 @@ def cmd_approve(a) -> None:
             continue
         seen.add(key)
         paths.append(p)
-        why = C.approve_preflight(p, C.detect(p))
+        why = C.approve_preflight(
+            p,
+            C.detect(p),
+            who=resolved_who,
+            expect_hash=expect_hash,
+            change_note=change_note,
+        )
         if why:
             problems.append(f"{p.name if p.is_file() else ref}: {why}")
     if problems:
-        raise SystemExit(
-            ("nothing approved — " if len(refs) > 1 else "") + "\n".join(problems)
-        )
+        msg = ("nothing approved — " if len(refs) > 1 else "") + "\n".join(problems)
+        if as_json:
+            print(json.dumps({"ok": False, "error": msg}))
+            raise SystemExit(1)
+        raise SystemExit(msg)
+    results = []
     for p in paths:
         ctx = C.detect(p)
-        st = C.approve(p, ctx, a.who)
-        print(
-            f"{p.name if len(paths) == 1 else p.parent.name + '/' + p.name}: {st.status} "
-            f"({C.signoffs_label(st)} sign-offs: {', '.join(st.signers)})"
+        st = C.approve(
+            p,
+            ctx,
+            a.who,
+            via=via,
+            expect_hash=expect_hash,
+            change_note=change_note,
         )
-        if st.status == "in-review":
-            print(signoff_help(p, st))
-        note = _unreviewed_baseline_note(p, ctx)
-        if note:
-            print(note)
+        if as_json:
+            root = C.owner_root(p, ctx)
+            rel = p.resolve().relative_to(root.resolve()).as_posix()
+            rec = C.load_approvals(root).get(rel) or {}
+            approvers = C.named_approvers(st.meta)
+            still = (
+                [
+                    ap
+                    for ap in approvers
+                    if not any(C.approver_matches(s, [ap], ctx) for s in st.signers)
+                ]
+                if approvers
+                else max(0, (st.needed or 1) - len(set(st.signers)))
+            )
+            results.append(
+                {
+                    "ok": True,
+                    "path": rel,
+                    "state": st.status,
+                    "body_hash": rec.get("hash")
+                    or C.body_hash(p.read_text(encoding="utf-8")),
+                    "signers": rec.get("signers", []),
+                    "signed_count": len(set(st.signers)),
+                    "signoffs_required": st.needed or 1,
+                    "still_needed": still,
+                }
+            )
+        else:
+            print(
+                f"{p.name if len(paths) == 1 else p.parent.name + '/' + p.name}: {st.status} "
+                f"({C.signoffs_label(st)} sign-offs: {', '.join(st.signers)})"
+            )
+            if st.status == "in-review":
+                print(signoff_help(p, st))
+            note = _unreviewed_baseline_note(p, ctx)
+            if note:
+                print(note)
+    if as_json:
+        if len(results) == 1:
+            payload = {**results[0], "results": results}
+        else:
+            payload = {"ok": True, "results": results}
+        print(json.dumps(payload, indent=2))
 
 
 def cmd_approve_cli(a) -> None:
     """`approve` typed in a terminal. The agent never sees it, so say how to wake it."""
     cmd_approve(a)
-    print(
-        'Back in the agent chat, say "continue": an approval made in a terminal does not start the agent.'
-    )
+    if not getattr(a, "json", False):
+        print(
+            'Back in the agent chat, say "continue": an approval made in a terminal does not start the agent.'
+        )
 
 
 def _unreviewed_baseline_note(p: Path, ctx: C.Ctx) -> str:
@@ -1387,6 +1543,15 @@ def cmd_new_rfc(a) -> None:
         )
         v["parent_link"] = Path(os.path.relpath(parent, d)).as_posix()
     _write(p, C.render("RFC-repo.md" if parent else "RFC.md", **v))
+    if getattr(a, "from_request", None):
+        p.write_text(
+            C.set_fm(
+                p.read_text(encoding="utf-8"),
+                {"from_request": a.from_request.strip()},
+            ),
+            encoding="utf-8",
+        )
+        RQ.mark_converted(ctx, a.from_request.strip(), v["id"])
     P.auto_created(ctx, "rfc", p, a.requested_by)
     print(p)
 
@@ -1822,10 +1987,67 @@ def cmd_new_bug(a) -> None:
     if M.ensure(ctx.repo):
         print(f"code map → {M.FILE} (describe each folder in its Holds column)")
     p = B.new_bug(ctx, a.slug, a.title)
+    if getattr(a, "from_request", None):
+        p.write_text(
+            C.set_fm(
+                p.read_text(encoding="utf-8"),
+                {"from_request": a.from_request.strip()},
+            ),
+            encoding="utf-8",
+        )
+        RQ.mark_converted(ctx, a.from_request.strip(), f"bugs/{p.stem}")
     P.auto_created(ctx, "bug", p, None)
     if a.reported_by:
         P.set_role(p, "reported_by", a.reported_by)
     print(f"{p}\nActive bug set to {p.stem}. Follow the fix-bug skill.")
+
+
+def cmd_new_request(a) -> None:
+    ctx = C.detect(Path.cwd())
+    if ctx.level == "unknown":
+        raise SystemExit("Not in a repo or workspace.")
+    fields = RQ.load_fields(a.fields)
+    res = RQ.new_request(ctx, a.kind, fields, attachments=a.attach or None, via=a.via)
+    if a.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(res["full_path"])
+
+
+def cmd_answer(a) -> None:
+    ctx = C.detect(Path.cwd())
+    if ctx.level == "unknown":
+        raise SystemExit("Not in a repo or workspace.")
+    answers = RQ.load_fields(a.fields)
+    res = RQ.answer_request(ctx, a.req_id, answers, answered_by=a.who, via=a.via)
+    if a.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(f"{res['id']}: status={res['status']} ({res['answered']} answered)")
+
+
+def cmd_export(a) -> None:
+    if a.paths:
+        print(
+            json.dumps(EX.EXPORT_PATHS, indent=2)
+            if a.json
+            else "\n".join(EX.EXPORT_PATHS)
+        )
+        return
+    sub_repos: list[tuple[str, str]] | None = None
+    if a.sub_repo:
+        sub_repos = []
+        for entry in a.sub_repo:
+            if "=" not in entry:
+                raise SystemExit(f"--sub-repo expects NAME=PATH, got {entry!r}")
+            name, raw_path = entry.split("=", 1)
+            sub_repos.append((name.strip(), raw_path.strip()))
+    snap = EX.export_snapshot(
+        path=a.path,
+        source_ref=a.ref or "",
+        sub_repos=sub_repos,
+    )
+    print(json.dumps(snap, indent=2))
 
 
 def cmd_activate_bug(a) -> None:
@@ -1947,7 +2169,19 @@ def main() -> None:
         nargs="+",
         help="one or more documents; all are checked before any is recorded",
     )
-    p.add_argument("--as", dest="who")
+    p.add_argument("--as", "--who", dest="who")
+    p.add_argument("--via", help="host/interface recording this approval (e.g. lens)")
+    p.add_argument(
+        "--expect-hash",
+        dest="expect_hash",
+        help="require current body SHA-256 to match before approving",
+    )
+    p.add_argument(
+        "--change-note",
+        dest="change_note",
+        help="dated note to record under ## Changes when re-approving a stale doc",
+    )
+    p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_approve_cli)
     p = sub.add_parser(
         "adopt-specs",
@@ -2034,6 +2268,7 @@ def main() -> None:
     p.add_argument("slug")
     p.add_argument("--title")
     p.add_argument("--requested-by")
+    p.add_argument("--from-request", dest="from_request")
     p.add_argument(
         "--parent",
         help="RFC-000N of the workspace: this repo RFC is that cross-repo RFC's share for this repo",
@@ -2238,7 +2473,47 @@ def main() -> None:
     p.add_argument("slug")
     p.add_argument("--title")
     p.add_argument("--reported-by")
+    p.add_argument("--from-request", dest="from_request")
     p.set_defaults(fn=cmd_new_bug)
+    p = sub.add_parser(
+        "new-request",
+        help="create a non-technical feature or bug request in requests/REQ-NNNN-*.md",
+    )
+    p.add_argument("--kind", required=True, choices=["feature", "bug"])
+    p.add_argument("--fields", required=True, help="JSON file with request fields")
+    p.add_argument(
+        "--attach", action="append", help="optional screenshot/file attachment"
+    )
+    p.add_argument("--via", help="source surface recording the request (e.g. lens)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_new_request)
+    p = sub.add_parser(
+        "answer",
+        help="record requester answers into a REQ-NNNN request document",
+    )
+    p.add_argument("req_id")
+    p.add_argument("--fields", required=True, help="JSON mapping Qn -> answer")
+    p.add_argument("--who", "--as", dest="who")
+    p.add_argument("--via")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_answer)
+    p = sub.add_parser(
+        "export",
+        help="export repository or workspace GroundWork state as schema 1.0 JSON",
+    )
+    p.add_argument("path", nargs="?")
+    p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--paths", action="store_true", help="print paths needed by sparse sync"
+    )
+    p.add_argument("--ref", help="source git branch/ref name")
+    p.add_argument(
+        "--sub-repo",
+        action="append",
+        dest="sub_repo",
+        help="NAME=PATH for workspace child repos fetched alongside the workspace",
+    )
+    p.set_defaults(fn=cmd_export)
     p = sub.add_parser("activate-bug")
     p.add_argument("slug")
     p.set_defaults(fn=cmd_activate_bug)

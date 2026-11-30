@@ -25,6 +25,7 @@ SKILL_FOR = {
     "tasks": "write-tasks",
     "evals": "write-evals",
     "implement": "implement",
+    "verify": "implement",
     "handover": "handover",
     "deps": "resume",
     "bug": "fix-bug",
@@ -336,6 +337,10 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
             if bad:
                 phase, state = bad.key, bad.detail
                 nxt = C.INSTRUCTIONS.get(bad.key, "")
+            elif total and done == total and C.evals_status(fdir) in ("pending", "failed"):
+                evals = C.evals_status(fdir)
+                phase, state = "verify", f"built — evals {evals} ({done}/{total})"
+                nxt = C.EVALS_HOW.format(evals="evals.md")
             elif total and done == total:
                 if not include_done:
                     continue

@@ -42,7 +42,7 @@ workspace RFC (the whole picture) and, once that is approved, one repo RFC per r
 3. **write-rfc** — the interview becomes an RFC (cross-repo: workspace RFC, then a repo RFC in each repo). **Human approves** (`/groundwork-specflow:approve`), the workspace RFC before its repo RFCs.
 4. **write-spec** — what and why, numbered FR/NFR/AC. **Human approves.**
 5. **write-plan** → 6. **write-tasks** → 7. **write-evals** (before code).
-8. **implement** — one task at a time, checks green after each, update docs in the same change.
+8. **implement** — one task at a time, checks green after each, update docs in the same change. When every task is done, run the evals and record the result in `evals.md` (`status: passed`, or `failed` and fix).
 9. **refresh** — whenever reality drifts from the foundation docs (`groundwork.py fresh`), and always before handover.
 10. **handover** — spec handover.md per repo, plus one workspace DECISIONS/handovers/ file per cross-repo RFC, so the next engineer (or agent) can continue cold.
 

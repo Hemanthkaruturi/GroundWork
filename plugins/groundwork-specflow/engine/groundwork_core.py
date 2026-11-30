@@ -1068,6 +1068,24 @@ def task_counts(ctx: Ctx, slug: str) -> tuple[int, int]:
     return done, done + len(re.findall(r"^\s*- \[[ ~]\]" + legend, t, re.MULTILINE))
 
 
+def evals_status(fdir: Path) -> str:
+    """The result evals.md records once the build is finished: "passed", "failed",
+    "pending" (not run yet, any other status), or "" when the feature has no evals.md."""
+    p = fdir / "evals.md"
+    if not p.is_file():
+        return ""
+    s = str(split_fm(p.read_text(encoding="utf-8", errors="replace"))[0].get("status") or "").strip().lower()
+    if s in ("passed", "pass"):
+        return "passed"
+    return "failed" if s in ("failed", "failing", "fail") else "pending"
+
+
+EVALS_HOW = (
+    "Run every scenario in {evals} (its automated tests and its manual steps), then set its front matter to "
+    "`status: passed`; if any fails, set `status: failed`, fix the code and run them again."
+)
+
+
 STALE_HINT = " (edited after approval; `groundwork.py status` shows what changed)"
 
 INSTRUCTIONS = {
@@ -1177,9 +1195,17 @@ def next_step(ctx: Ctx, skip_bug: bool = False) -> tuple[str, str]:
             "start with the interview skill; for a defect use fix-bug."
         )
     if total and done == total:
+        evals = evals_status(ctx.repo / "specs" / slug)
+        if evals in ("pending", "failed"):
+            return (
+                "verify",
+                f"[{slug}] all {total} tasks done; the evals {'failed' if evals == 'failed' else 'have not been run'}. "
+                + EVALS_HOW.format(evals=f"specs/{slug}/evals.md")
+                + " Then write the handover.",
+            )
         return (
             "handover",
-            f"[{slug}] all {total} tasks done. Verify against evals.md, run the refresh skill, then write specs/{slug}/handover.md (and the workspace DECISIONS/handovers/ file if the RFC is cross-repo).",
+            f"[{slug}] all {total} tasks done and the evals passed. Run the refresh skill, then write specs/{slug}/handover.md (and the workspace DECISIONS/handovers/ file if the RFC is cross-repo).",
         )
     return (
         "implement",

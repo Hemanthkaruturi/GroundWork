@@ -662,7 +662,7 @@ ERROR   GW033  shop-api/specs/001-product-search/evals.md: AC-2 has no evaluatio
 ERROR   GW032  shop-api/specs/001-product-search/tasks.md: FR-2 is not covered by any task
 ERROR   GW031  shop-api/specs/001-product-search/tasks.md: T003 has no 'Covers'
 ```
-Three closing verification tasks are always kept: the full checks pass, every requirement maps to a completed task, and the spec's manual test was run by hand. A refresh of the foundation documents is part of finishing.
+Three closing verification tasks are always kept: the full checks pass, every requirement maps to a completed task, and the spec's manual test was run by hand. A refresh of the foundation documents is part of finishing. When every task is done the evals are run and their result is recorded in `evals.md` (`status: passed`, or `failed` and fixed). Until it says passed the feature is in **verify**, not handover, and GroundWork Lens shows it as "Built, evals pending".
 
 **One owner per fact.** Each document on the path owns one kind of information and cites the one before it: the RFC owns the need, the decision and the constitution check; the spec owns the requirements and the manual test; the plan owns the mechanism; the tasks own the order of work; the evals own the scenarios. A spec that pastes a paragraph of its RFC, a plan that pastes a requirement, or an ADR that re-tells an implemented RFC gets a warning *(illustration)*:
 ```

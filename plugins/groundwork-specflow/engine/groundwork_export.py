@@ -48,9 +48,9 @@ def engine_version() -> str:
     plugin_json = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
     try:
         data = json.loads(plugin_json.read_text(encoding="utf-8"))
-        return str(data.get("version") or "0.1.31")
+        return str(data.get("version") or "0.1.32")
     except (OSError, ValueError):
-        return "0.1.31"
+        return "0.1.32"
 
 
 def _redact_line(line: str) -> str:
@@ -241,7 +241,7 @@ def awaits_approval(doc: dict[str, Any], item_stage: str = "") -> bool:
         state == "draft"
         and doc.get("type") in ("rfc", "spec")
         and bool(doc.get("can_approve"))
-        and item_stage not in ("build", "handover", "done")
+        and item_stage not in ("build", "verify", "handover", "signoff", "done")
     )
 
 
@@ -804,12 +804,29 @@ def _export_single_repo(
                     "in_progress",
                 ) and not C.PLACEHOLDER.search(hb)
 
-            if str(spec_meta.get("status") or "").lower() == "done" or handover_done:
+            # Evals are run once the build is finished; evals.md records the result.
+            evals_status = C.evals_status(fdir)
+            # Done means handed over with nothing left to sign: a document still in
+            # review, partly signed or changed after approval keeps the work open.
+            # (Drafts left on built work are not sign-off requests; see awaits_approval.)
+            unsigned = [d for d in docs if d.get("approval") in ("in-review", "stale")]
+            finished = str(spec_meta.get("status") or "").lower() == "done" or handover_done
+            if finished and unsigned:
+                stage, state, state_plain = (
+                    "signoff",
+                    "handover done, sign-off pending",
+                    "Handed over, waiting for sign-off",
+                )
+            elif finished:
                 stage, state, state_plain = "done", "handover done", "Done"
-            elif total_cnt > 0 and done_cnt == total_cnt and not has_handover:
+            elif total_cnt > 0 and done_cnt == total_cnt and evals_status in ("pending", "failed"):
+                stage, state = "verify", f"tasks all done, evals {evals_status}"
+                state_plain = "Built, evals failing" if evals_status == "failed" else "Built, evals pending"
+            elif total_cnt > 0 and done_cnt == total_cnt:
+                # The handover is missing, or started but not finished.
                 stage, state, state_plain = (
                     "handover",
-                    "tasks all done, handover missing",
+                    "tasks all done, handover " + ("unfinished" if has_handover else "missing"),
                     "Built, being handed over",
                 )
             elif total_cnt > 0 and (
@@ -909,6 +926,7 @@ def _export_single_repo(
                 handover="done"
                 if handover_done
                 else ("unfinished" if has_handover else "none"),
+                evals=evals_status,
             )
             tokens = [slug] + ([rfc_ref] if rfc_ref else [])
             linked_commits = _link_commits(commits, [fprefix], tokens)

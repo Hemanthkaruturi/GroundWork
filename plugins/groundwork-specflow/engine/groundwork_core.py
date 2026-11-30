@@ -1062,8 +1062,10 @@ def task_counts(ctx: Ctx, slug: str) -> tuple[int, int]:
     if not p.is_file():
         return 0, 0
     t = p.read_text(encoding="utf-8")
-    done = len(re.findall(r"^\s*- \[x\]", t, re.MULTILINE | re.IGNORECASE))
-    return done, done + len(re.findall(r"^\s*- \[[ ~]\]", t, re.MULTILINE))
+    # (?!...) skips a legend line such as "- [ ] not started · [~] in progress · [x] done"
+    legend = r"(?!.*\[[ xX~]\])"
+    done = len(re.findall(r"^\s*- \[x\]" + legend, t, re.MULTILINE | re.IGNORECASE))
+    return done, done + len(re.findall(r"^\s*- \[[ ~]\]" + legend, t, re.MULTILINE))
 
 
 STALE_HINT = " (edited after approval; `groundwork.py status` shows what changed)"

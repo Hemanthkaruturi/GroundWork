@@ -338,6 +338,25 @@ class Import(Base):
         self.assertIn("symlink", result.stderr)
         self.assertEqual(external.read_bytes(), before)
 
+    def test_spec_written_before_groundwork_is_not_held_to_planned_files(self):
+        # No plan/tasks/evals demanded of a spec nobody has adopted yet: one GW131
+        # pointing at adopt-specs instead of a GW020 per directory.
+        r = legacy_repo(self.root)
+        ca(r, "scaffold")
+        for f in r.glob("*.md"):
+            fill(f)
+        code, ids, items = check(r)
+        self.assertNotIn("GW020", ids)
+        self.assertIn("GW131", ids)
+        self.assertEqual(code, 0, items)
+        gw131 = next(i for i in items if i["id"] == "GW131")
+        self.assertIn("001-clients-and-tenants", gw131["message"])
+        status = ca(r, "status").stdout
+        self.assertNotIn("specs/001-clients-and-tenants/spec.md", status)
+        # once adopted it is GW028's (awaiting classification), not GW131's
+        ca(r, "adopt-specs")
+        self.assertNotIn("GW131", check(r)[1])
+
     def test_pending_import_is_a_reference_not_work(self):
         r = legacy_repo(self.root)
         ca(r, "scaffold")

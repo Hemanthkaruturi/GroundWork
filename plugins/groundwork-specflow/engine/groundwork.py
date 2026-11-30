@@ -669,7 +669,12 @@ def _waiting_on_you_lines(ctx: C.Ctx) -> list[str]:
             sp = fdir / "spec.md"
             if sp.is_file():
                 st = C.doc_state(sp, rc)
-                if not st.approved and not st.placeholders:
+                # A spec written before GroundWork, or imported and not classified yet,
+                # is classified first (adopt-specs), not signed off as it stands.
+                adopted = ("rfc" in st.meta or C.origin(st.meta)) and not C.is_imported(
+                    st.meta
+                )
+                if adopted and not st.approved and not st.placeholders:
                     approvers = C.named_approvers(st.meta)
                     who = (
                         ", ".join(

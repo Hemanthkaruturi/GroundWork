@@ -394,7 +394,7 @@ sections; they never invalidate a conforming project.
 | GW017 | E | An ADR's front matter is missing or blank a field, its id mismatches the file name, its status, origin or rationale_source is not a recognised value or they contradict each other (a retrospective ADR with an `rfc`), or its rfc/supersedes does not exist |
 | GW018 | W | An ADR has no table row in `DECISIONS/README.md` (a mention in prose does not count), or is unfinished |
 | GW019 | E | A finished ADR lacks a required section, or §3 does not begin with a complete `**Source:**` label (a retrospective explanation names the person and a date), or the label contradicts `rationale_source` |
-| GW020 | E | A feature directory is not `NNN-slug` or lacks one of spec/plan/tasks/evals (a baseline needs only spec.md) |
+| GW020 | E | A feature directory is not `NNN-slug` or lacks one of spec/plan/tasks/evals (a baseline needs only spec.md; a spec written before GroundWork is GW131 instead) |
 | GW021 | E | A spec's `rfc` does not exist, its `id` mismatches the directory, or it is approved under an unapproved RFC (a baseline needs no RFC) |
 | GW022 | E/W | A finished spec lacks a required section (E; W for a reconciled import that keeps legacy headings) |
 | GW023 | E/W | Requirement ids duplicated, missing, unknown, or an AC that cites nothing (E); an FR proven by no AC (W) |
@@ -471,6 +471,7 @@ sections; they never invalidate a conforming project.
 | GW128 | W | An unchecked manual/human task (e.g. `T902`) has no `Waiting on:` person |
 | GW129 | W | A `converted` request's target document is missing or lacks a `from_request` backlink |
 | GW130 | W | A person listed in `approvers:` is not listed in `PROJECT.md`'s people table |
+| GW131 | W | Specs written before GroundWork (no `rfc:`, no `origin:`) are not adopted yet; reported once per repo, and they are not held to GW020 until classified as planned |
 
 Unfinished documents are reported once (GW002/GW025) and otherwise skipped: a scaffold cannot
 yet be judged on shape. A finished document is held to the standard in full.

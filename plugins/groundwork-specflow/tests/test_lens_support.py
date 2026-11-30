@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_check import CheckBase
+from test_check import CheckBase, check
 from test_flow import ENV, ca, fill
 
 GENV = {
@@ -418,6 +418,61 @@ class BoardGitDatesAndExport(CheckBase):
             tasks.replace("[ ] **T001**", "[x] **T001**"), encoding="utf-8"
         )
         self.assertEqual([w["task"] for w in self._feature()["waiting_on"]], ["T902"])
+
+
+class NextActionsAndContracts(CheckBase):
+    CONTRACT = (
+        "---\nid: billing-api\ntitle: Billing API\nprovider: api\nconsumers: [web]\n"
+        "version: 1.0.0\nstatus: draft\nprovider_reviewer: Lead Person\n"
+        "consumer_reviewers: [Dev Two]\nsignoffs_required: 2\n---\n\n"
+        "# Contract: Billing API\n\n## 1. Provider and consumers\nThe API serves the web app.\n"
+    )
+
+    def snapshot(self):
+        out = ca(self.ws, "export", "--sub-repo", f"api={self.api}", "--json")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return {i["id"]: i for i in json.loads(out.stdout)["items"]}
+
+    def test_every_item_says_what_to_do_next(self):
+        (self.fdir / "tasks.md").write_text(
+            "- [x] **T001** — Build it\n", encoding="utf-8"
+        )
+        items = self.snapshot()
+        self.assertEqual(
+            items["api/001-widgets"]["next_action"],
+            "Write the handover: specs/001-widgets/handover.md.",
+        )
+        for item in items.values():
+            if item["kind"] in ("feature", "rfc", "bug", "contract"):
+                self.assertIn("next_action", item, item["id"])
+
+    def test_task_legend_is_not_an_open_task(self):
+        (self.fdir / "tasks.md").write_text(
+            "- [ ] not started · [~] in progress · [x] done\n\n- [x] **T001** — Build it\n",
+            encoding="utf-8",
+        )
+        feat = self.snapshot()["api/001-widgets"]
+        self.assertEqual(feat["progress"]["total"], 1)
+        self.assertEqual(feat["stage"], "handover")
+        # check counts tasks the same way: all done, so the missing handover is reported
+        self.assertIn("GW038", check(self.api)[1])
+
+    def test_unsigned_contract_is_exported_once_and_waits_for_sign_off(self):
+        (self.ws / "CONTRACTS").mkdir(exist_ok=True)
+        (self.ws / "CONTRACTS" / "billing-api.md").write_text(
+            self.CONTRACT, encoding="utf-8"
+        )
+        items = self.snapshot()
+        contracts = [i for i in items.values() if i["kind"] == "contract"]
+        self.assertEqual([c["id"] for c in contracts], ["contracts/billing-api"])
+        doc = contracts[0]["documents"][0]
+        self.assertEqual(doc["type"], "contract")
+        self.assertTrue(doc["awaiting_approval"])
+        self.assertEqual(doc["still_needed"], ["Lead Person", "Dev Two"])
+        self.assertEqual(
+            contracts[0]["next_action"],
+            "Sign off (0 of 2 so far): waiting on Lead Person, Dev Two.",
+        )
 
 
 class NewCheckRules(CheckBase):

@@ -383,6 +383,7 @@ def check_features(ctx: C.Ctx, r: Report) -> None:
             "a repo-root HANDOVER.md fits only one piece of work",
             "move it to specs/NNN-slug/handover.md (cross-repo facts go in the workspace DECISIONS/handovers/)",
         )
+    not_adopted: list[str] = []
     for fdir in C.feature_dirs(ctx):
         if not re.fullmatch(r"\d{3}-[a-z0-9]+(-[a-z0-9]+)*", fdir.name):
             r.err(
@@ -404,6 +405,13 @@ def check_features(ctx: C.Ctx, r: Report) -> None:
                 continue
             _baseline(ctx, r, fdir, C.doc_state(fdir / "spec.md", ctx))
             continue
+        if (fdir / "spec.md").is_file() and "rfc" not in meta and not C.origin(meta):
+            # Written before GroundWork: no `rfc:` and no `origin:` (GroundWork's own specs
+            # always carry `rfc:`). A reference until a person classifies it, so it is not
+            # held to a planned feature's files; only work classified as planned needs
+            # plan, tasks and evals.
+            not_adopted.append(fdir.name)
+            continue
         absent = [
             n
             for n in ("spec", "plan", "tasks", "evals")
@@ -415,6 +423,17 @@ def check_features(ctx: C.Ctx, r: Report) -> None:
         _handover(ctx, r, fdir)
         spec = C.doc_state(fdir / "spec.md", ctx)
         _feature(ctx, r, fdir, spec)
+    if not_adopted:
+        shown = ", ".join(not_adopted[:5]) + (
+            f" (+{len(not_adopted) - 5} more)" if len(not_adopted) > 5 else ""
+        )
+        r.warn(
+            "GW131",
+            ctx.repo / "specs",
+            f"{len(not_adopted)} spec(s) written before GroundWork, not adopted yet: {shown}",
+            "run `groundwork.py adopt-specs`, then classify each baseline|planned|archived (baseline skill); "
+            "plan, tasks and evals are needed only for work classified as planned",
+        )
     st, why = BL.index_state(ctx)
     if st in ("missing", "outdated"):
         r.warn(

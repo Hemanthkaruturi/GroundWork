@@ -2,6 +2,7 @@
 id: {{id}}
 spec: spec.md
 spec_version:
+status: not-run
 created: {{date}}
 ---
 

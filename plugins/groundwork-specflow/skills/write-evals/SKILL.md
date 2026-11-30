@@ -17,6 +17,8 @@ Fill `specs/<active>/evals.md` **before implementing**. This is the answer to "w
 
 If writing an evaluation exposes an unspecified case, use the discovery protocol in the **write-plan** skill; do not paper over it.
 
+Leave the front matter's `status: not-run`: the evals are run, and their result recorded, once the build is finished (**implement** skill).
+
 Remove every `[TODO…]` and run `groundwork.py plan-sync`. Then tell the user the spec, plan, tasks and evals are ready and that implementation may begin.
 
 Finally run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" check` and fix every error it reports for this document before asking the user to review.

@@ -33,9 +33,16 @@ When done (or at each meaningful milestone) tell the user, concretely: what to r
 what output to expect, and how to see a failure case. Use/extend the spec's §8. Say plainly what you verified
 and what you did not.
 
+## Run the evals before the handover
+When every task is done, run every scenario in `evals.md`: the automated rows yourself, and the manual rows through the manual test above, asking the user (`AskUserQuestion`) what they saw. Then record the result in its front matter:
+- every row passed → `status: passed`;
+- any row failed → `status: failed`, fix the code (the discovery protocol if the spec is wrong), and run them again.
+
+Never set `passed` with a row skipped, unverified or failing; say which rows you could not run. Until it says `passed`, `groundwork.py status` shows the phase **verify** and Lens shows the feature as "Built, evals pending".
+
 When the feature's tasks are done record it: `groundwork.py record implemented --ref <feature> --via claude-code` (the person is the git identity of the human you work for). Commit messages carry `Refs: <NNN-slug>` so `groundwork.py who` can list everyone who touched it.
 **Changes after the build.** Once the feature has a handover, any further change to its code, however small (moving a file, a rename, a refactor), starts by reading its RFC, spec and `changes.md`, and ends with `groundwork.py change "<what changed>" --requested-by <person who asked> --files <paths> --via claude-code`. A change that alters behaviour amends the spec first (discovery protocol above) and is logged too.
-Before you stop for any reason, leave a trail: `groundwork.py note "<where I stopped; next action>"`. Then continue with **handover**.
+Before you stop for any reason, leave a trail: `groundwork.py note "<where I stopped; next action>"`. Once `evals.md` says `status: passed`, continue with **handover**.
 
 ## Write for the reader
 Replies and documents are short, plain and decision-first: answer/decision in the first line, about 150 words, short sentences, everyday words, no bare IDs or jargon (say what they mean), no re-telling of steps. See the **plain-writing** skill.

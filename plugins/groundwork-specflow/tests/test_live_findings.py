@@ -28,15 +28,26 @@ class FeatureDone(CheckBase):
 
     def test_handover_written_ends_the_handover_phase(self):
         self.finish_tasks()
+        self.set_evals_status("passed")
         self.assertEqual(phase(self.api), "handover")
         (self.fdir / "handover.md").write_text("# Handover\nDone.\n", encoding="utf-8")
         self.assertEqual(phase(self.api), "done")
 
     def test_unfinished_handover_keeps_the_handover_phase(self):
         self.finish_tasks()
+        self.set_evals_status("passed")
         (self.fdir / "handover.md").write_text(
             "# Handover\n[TODO: risks]\n", encoding="utf-8"
         )
+        self.assertEqual(phase(self.api), "handover")
+
+
+    def test_built_feature_runs_its_evals_before_the_handover(self):
+        self.finish_tasks()
+        self.assertEqual(phase(self.api), "verify")
+        self.set_evals_status("failed")
+        self.assertEqual(phase(self.api), "verify")
+        self.set_evals_status("passed")
         self.assertEqual(phase(self.api), "handover")
 
 

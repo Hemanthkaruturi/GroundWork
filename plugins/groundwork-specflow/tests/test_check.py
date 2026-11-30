@@ -22,6 +22,18 @@ def check(cwd, *extra):
 class CheckBase(Base):
     """A workspace with one repo and one fully written, fully approved feature."""
 
+    def set_evals_status(self, status="passed"):
+        """Record the result of running the feature's evals (evals.md front matter)."""
+        import re as _re
+
+        p = self.fdir / "evals.md"
+        text = p.read_text(encoding="utf-8")
+        if _re.search(r"^status:.*$", text.split("\n---", 1)[0], _re.MULTILINE):
+            text = _re.sub(r"^status:.*$", f"status: {status}", text, count=1, flags=_re.MULTILINE)
+        else:
+            text = text.replace("---\n", f"---\nstatus: {status}\n", 1)
+        p.write_text(text, encoding="utf-8")
+
     def setUp(self):
         super().setUp()
         self.ws, self.api = self.root / "ws", self.root / "ws" / "api"

@@ -566,7 +566,7 @@ def cmd_skill_notice(_a) -> None:
             full,
             "PreToolUse",
             f"[groundwork] You are loading '{name}', which is not a groundwork skill: treat it as a craft tool for the IMPLEMENT step only. "
-            f"Current phase: {phase}. Unless the phase is 'implement' (approved RFC/spec, finished plan, tasks and evals), do NOT start building with it: "
+            f"Current phase: {phase}. Unless the phase is 'implement' (approved RFC/spec, finished plan, tasks and evals) or 'verify' (fixing what the evals caught), do NOT start building with it: "
             f"triage the request first (defect -> fix-bug; new/changed behaviour or look -> interview -> RFC -> spec; continuing -> resume). "
             f"Design choices it suggests belong in the spec as testable requirements before any file is written. Writing files by shell is gated like the Write tool.",
         )

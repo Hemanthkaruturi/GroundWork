@@ -5,6 +5,8 @@ description: Write the handover for a finished or paused feature so the next eng
 
 # Hand over the system, not the code
 
+Start only when `evals.md` says `status: passed` (the **implement** skill runs them); until then the phase is **verify**, not handover. A paused or transferred feature is the exception: say in the handover which evals have not been run.
+
 First run the **refresh** skill: the foundation documents must match what you are handing over, and any baseline whose sources this work changed must be reviewed (`groundwork.py confirm --baseline <slug>`).
 
 ## Where it goes (never a repo-root file)

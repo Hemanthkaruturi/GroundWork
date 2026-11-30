@@ -24,7 +24,7 @@ Every question to the user goes through the `AskUserQuestion` tool (load it with
 5. Continue with the skill the board names, from exactly where it stopped:
    `request (new/interviewing)` → interview / fix-bug (pass `--from-request REQ-NNNN` when converting) · `request (questions)` → wait for requester answers (`groundwork.py answer REQ-NNNN`) ·
    `drafting` → interview / write-rfc · `in review` → ask the user to approve · `approved — no spec yet` → write-spec (in each repo the RFC touches) · `spec.md is draft` → write-spec ·
-   `plan/tasks/evals` → write-plan / write-tasks / write-evals · `building` → implement · bug → fix-bug.
+   `plan/tasks/evals` → write-plan / write-tasks / write-evals · `building` → implement · `built — evals pending/failed` → implement (run the evals) · bug → fix-bug.
 6. **When you stop** — the user says they're leaving, the context is running out, or you are handing over — write down where you are:
    `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" note "<where I stopped; the very next action; any open question>"`. One or two lines. This is what the next session reads first.
 

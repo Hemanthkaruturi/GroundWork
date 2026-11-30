@@ -428,5 +428,33 @@ class NewCheckRules(CheckBase):
         self.assertFires("GW130")
 
 
+class ReadyForApproval(CheckBase):
+    """export's approvals_waiting lists only documents waiting on a person's sign-off."""
+
+    def waiting(self):
+        snap = json.loads(ca(self.api, "export", "--json").stdout)
+        return [a["document"] for a in snap["approvals_waiting"]]
+
+    def test_ungated_drafts_are_not_waiting(self):
+        # RFC and spec are approved; plan, tasks and evals never need sign-off.
+        git_commit_all(self.api, "feature")
+        self.assertEqual(self.waiting(), [])
+
+    def test_finished_draft_rfc_waits_for_its_first_approval(self):
+        created = ca(self.api, "new-rfc", "gadgets")
+        rfc = Path(created.stdout.strip())
+        git_commit_all(self.api, "unfinished rfc")
+        rel = rfc.relative_to(self.api).as_posix()
+        self.assertNotIn(rel, self.waiting())  # still has [TODO] markers
+        fill(rfc)
+        git_commit_all(self.api, "finished rfc")
+        self.assertIn(rel, self.waiting())
+
+    def test_edited_after_approval_waits_again(self):
+        self.edit(self.fdir / "spec.md", lambda t: t + "\nOne more line.\n")
+        git_commit_all(self.api, "edit spec")
+        self.assertIn("specs/001-widgets/spec.md", self.waiting())
+
+
 if __name__ == "__main__":
     unittest.main()

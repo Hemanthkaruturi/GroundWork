@@ -223,6 +223,26 @@ def _link_commits(
     return out
 
 
+def awaits_approval(doc: dict[str, Any], item_stage: str = "") -> bool:
+    """Whether a document is waiting on a person's sign-off ("Ready for approval").
+
+    Waiting: some sign-offs given but not all (in-review), or edited after approval
+    (stale). A draft waits only when it is a gated document (RFC or spec), finished
+    enough that approve would accept it, and its work has not started building.
+    Drafts of plans, tasks, evals and handovers are never gated, and documents of
+    work that is built or done are leftovers, not requests for sign-off.
+    """
+    state = doc.get("approval")
+    if state in ("in-review", "stale"):
+        return True
+    return (
+        state == "draft"
+        and doc.get("type") in ("rfc", "spec")
+        and bool(doc.get("can_approve"))
+        and item_stage not in ("build", "handover", "done")
+    )
+
+
 def _doc_type_for_path(rel_path: str) -> str:
     p = rel_path.replace("\\", "/")
     if p.startswith("DECISIONS/RFC-"):
@@ -432,7 +452,7 @@ def _eval_document(
     if st.status == "stale" and rec.get("hash"):
         changes_diff = _changes_since_approval(doc_path, str(rec["hash"]), text)
 
-    return {
+    entry = {
         "type": _doc_type_for_path(rel),
         "path": rel,
         "title": str(meta.get("title") or doc_path.stem),
@@ -450,6 +470,8 @@ def _eval_document(
         "body_hash": C.body_hash(text),
         "changes_since_approval": changes_diff,
     }
+    entry["awaiting_approval"] = awaits_approval(entry)
+    return entry
 
 
 def _parse_tasks_list(tasks_text: str) -> list[dict[str, str]]:
@@ -813,8 +835,10 @@ def _export_single_repo(
             if legacy and not any(d["approval"] == "approved" for d in docs):
                 state_plain = "Being documented"
 
+            # The item's stage decides whether a draft still waits, so recompute here.
+            docs = [dict(d, awaiting_approval=awaits_approval(d, stage)) for d in docs]
             for d in docs:
-                if d["approval"] in ("draft", "in-review", "stale"):
+                if d["awaiting_approval"]:
                     needs = (
                         d["still_needed"]
                         if isinstance(d["still_needed"], list)
@@ -947,7 +971,7 @@ def _export_single_repo(
         else:
             state_plain = "Being discussed"
 
-        if app in ("draft", "in-review", "stale"):
+        if doc["awaiting_approval"]:
             needs = (
                 doc["still_needed"]
                 if isinstance(doc["still_needed"], list)
@@ -1166,6 +1190,7 @@ def _export_single_repo(
                         "path": rel,
                         "title": ri["title"],
                         "approval": "draft",
+                        "awaiting_approval": False,
                         "approvers": [],
                         "signoffs_required": 1,
                         "signers": [],

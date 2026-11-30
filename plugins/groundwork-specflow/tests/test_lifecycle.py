@@ -403,6 +403,23 @@ class Bugs(CheckBase):
         )
         self.assertNotIn("GW063", check(self.ws)[1])
 
+    def test_approving_a_bug_keeps_its_lifecycle_status(self):
+        # issue #13: approve rewrote `status: fixed` to `approved`, which GW060 rejects
+        p = self.new_bug()
+        self.diagnose(
+            p, "code-bug", violates="[FR-1@001-widgets]", regression_test="t.py"
+        )
+        p.write_text(
+            p.read_text(encoding="utf-8").replace("status: diagnosed", "status: fixed"),
+            encoding="utf-8",
+        )
+        out = ca(self.api, "approve", str(p), "--as", "lead")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        text = p.read_text(encoding="utf-8")
+        self.assertIn("status: fixed", text)
+        self.assertIn("approved_by: [lead]", text)
+        self.assertNotIn("GW060", check(self.ws)[1])
+
     def test_open_bug_is_not_an_error_but_diagnosed_with_gaps_is(self):
         p = self.new_bug()
         self.assertEqual(check(self.ws)[0], 0)

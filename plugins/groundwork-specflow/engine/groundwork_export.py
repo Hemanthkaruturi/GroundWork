@@ -46,9 +46,9 @@ def engine_version() -> str:
     plugin_json = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
     try:
         data = json.loads(plugin_json.read_text(encoding="utf-8"))
-        return str(data.get("version") or "0.1.30")
+        return str(data.get("version") or "0.1.31")
     except (OSError, ValueError):
-        return "0.1.30"
+        return "0.1.31"
 
 
 def _redact_line(line: str) -> str:
@@ -686,6 +686,11 @@ def _export_single_repo(
                 tasks_list = _parse_tasks_list(tb)
                 total_cnt = len(tasks_list)
                 done_cnt = sum(1 for t in tasks_list if t["state"] == "done")
+                # Until building starts, open tasks are a plan, not a person's
+                # to-do: only a named "Waiting on:" counts then.
+                building_started = any(
+                    t["state"] in ("done", "in_progress") for t in tasks_list
+                )
                 for t in tasks_list:
                     if t["state"] in ("in_progress", "todo") and not current_task:
                         current_task = f"{t['id']} {t['title']}".strip()
@@ -703,7 +708,9 @@ def _export_single_repo(
                                     "inferred": False,
                                 }
                             )
-                        elif MANUAL_TASK_RE.search(f"{t['id']} {t['title']}"):
+                        elif building_started and MANUAL_TASK_RE.search(
+                            f"{t['id']} {t['title']}"
+                        ):
                             waiting_on.append(
                                 {
                                     "person": owner or "Owner",
@@ -760,12 +767,14 @@ def _export_single_repo(
                 hm, hb = C.split_fm(
                     (fdir / "handover.md").read_text(encoding="utf-8", errors="replace")
                 )
-                handover_done = str(hm.get("status") or "").lower() in (
-                    "done",
-                    "complete",
-                    "completed",
-                    "approved",
-                ) or (bool(hm) and not C.PLACEHOLDER.search(hb))
+                # A written handover means the work was handed over, with or without
+                # front matter (the template keeps its Status line in the body), unless
+                # it says it is still being written or is still the blank template.
+                handover_done = str(hm.get("status") or "").lower() not in (
+                    "draft",
+                    "in-progress",
+                    "in_progress",
+                ) and not C.PLACEHOLDER.search(hb)
 
             if str(spec_meta.get("status") or "").lower() == "done" or handover_done:
                 stage, state, state_plain = "done", "handover done", "Done"

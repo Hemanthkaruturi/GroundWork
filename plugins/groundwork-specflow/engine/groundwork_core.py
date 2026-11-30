@@ -62,6 +62,8 @@ DOC_GLOBS = [
 ]
 
 PLACEHOLDER = re.compile(r"\[TODO\b|\[NEEDS CLARIFICATION", re.IGNORECASE)
+# Front-matter statuses that only say where a document stands in review; `approve` may rewrite these.
+APPROVAL_STATUSES = {"", "draft", "in-review", "approved", "stale"}
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", "dist", "build"}
 
 
@@ -589,16 +591,13 @@ def approve(
     needed = effective_needed(meta)
     done_cnt = _counted_signoffs([s["who"] for s in rec["signers"]], meta, ctx)
     done = needed is not None and done_cnt >= needed
-    path.write_text(
-        set_fm(
-            text,
-            {
-                "status": "approved" if done else "in-review",
-                "approved_by": "[" + ", ".join(s["who"] for s in rec["signers"]) + "]",
-            },
-        ),
-        encoding="utf-8",
-    )
+    fields = {"approved_by": "[" + ", ".join(s["who"] for s in rec["signers"]) + "]"}
+    # Only a status that tracks approval is rewritten. A document with its own lifecycle
+    # (a bug that is `fixed`, an ADR that is `accepted`, a baseline that is `implemented`)
+    # keeps it: the sign-off lives in approvals.json and `approved_by`, not in `status`.
+    if str(meta.get("status") or "").strip().lower() in APPROVAL_STATUSES:
+        fields["status"] = "approved" if done else "in-review"
+    path.write_text(set_fm(text, fields), encoding="utf-8")
     if path.name == "spec.md" and ctx.repo:
         import groundwork_baseline as BL
 

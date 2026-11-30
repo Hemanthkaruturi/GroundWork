@@ -350,7 +350,7 @@ class BoardGitDatesAndExport(CheckBase):
             ).stdout
         )
         self.assertEqual(snap["schema_version"], "1.0")
-        self.assertEqual(snap["engine_version"], "0.1.30")
+        self.assertEqual(snap["engine_version"], "0.1.31")
         self.assertEqual(snap["kind"], "workspace")
         self.assertIn("api", snap["repos"])
         self.assertIn("api", snap["sub_repo_groundwork"])
@@ -384,6 +384,40 @@ class BoardGitDatesAndExport(CheckBase):
         leg = next(i for i in snap["items"] if i["id"] == "api/002-legacy-auth")
         self.assertTrue(leg["legacy"])
         self.assertEqual(leg["state_plain"], "Being documented")
+
+
+    def _feature(self):
+        snap = json.loads(ca(self.api, "export", "--json").stdout)
+        return next(i for i in snap["items"] if i["id"].endswith("001-widgets"))
+
+    def test_written_handover_without_front_matter_is_done(self):
+        # The handover template keeps "**Status:** open" in its body, not front matter
+        (self.fdir / "tasks.md").write_text(
+            "- [x] **T001** — Build it\n"
+            "- [ ] **T903** — foundation docs updated; `groundwork.py fresh` is clean\n",
+            encoding="utf-8",
+        )
+        (self.fdir / "handover.md").write_text(
+            "# Handover — Widgets\n\n**Status:** open\n\nDeployed and checked.\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self._feature()["stage"], "done")
+        (self.fdir / "handover.md").write_text(
+            "# Handover\n\n**Status:** open\n\n[TODO]\n", encoding="utf-8"
+        )
+        self.assertEqual(self._feature()["stage"], "build")
+
+    def test_a_plan_not_yet_started_waits_on_nobody(self):
+        tasks = (
+            "- [ ] **T001** — [TODO]\n"
+            "- [ ] **T902** — the spec's manual-test section was run by hand\n"
+        )
+        (self.fdir / "tasks.md").write_text(tasks, encoding="utf-8")
+        self.assertEqual(self._feature()["waiting_on"], [])
+        (self.fdir / "tasks.md").write_text(
+            tasks.replace("[ ] **T001**", "[x] **T001**"), encoding="utf-8"
+        )
+        self.assertEqual([w["task"] for w in self._feature()["waiting_on"]], ["T902"])
 
 
 class NewCheckRules(CheckBase):

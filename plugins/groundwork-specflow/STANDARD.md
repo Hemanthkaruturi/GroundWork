@@ -288,7 +288,11 @@ An existing codebase is never migrated without being asked: on first onboarding 
 | `web` | pages, components, core | pages → components, core, config · components → core · core → connectors, config, prompts · connectors → config |
 | `library` | core | connectors → core, prompts · core → prompts; environment reads are not allowed anywhere |
 
-**Adopting it in an existing repo** (`mode: standard` on old code): `folders` maps existing folders to a role (they count as that role, alongside the standard folder where new code goes); `legacy` lists folders not yet migrated, which are exempt. Moving code is ordinary planned work (RFC/spec, tasks), never a side effect.
+**Adopting it in an existing repo** (`mode: standard` on old code): `folders` maps existing folders to a role (they count as that role, alongside the standard folder where new code goes); `legacy` lists folders not yet migrated, which are exempt. Moving code is ordinary planned work (RFC/spec, tasks), never a side effect. A role can be mapped only if the recorded profile has it; the refusal names the profile that does.
+
+**Switching** profile or root (`layout init --force`, only when the user asks) changes where new code goes and moves no file. It prints a warning naming the existing code that would sit in no role folder of the new layout (GW104 until it is mapped, marked legacy or moved as planned work); `--dry-run` shows the same without writing. `layout init|keep|map --dry-run` writes nothing.
+
+**Build output** is not the project's code. `generated` (either mode; `layout map --generated <path>`) lists folders or files a build tool writes into the tree; no layout, size or code-map rule reads them, and they stay listed across a layout switch. Without being listed, a file is build output when its first kilobyte carries a generator's mark (`@generated`, `DO NOT EDIT`, `auto-generated`), it is a `.min.js`/`.bundle.js`, or it is the JavaScript loader beside a `.wasm` module of the same name (wasm-bindgen, wasm-pack, Emscripten). The secret scan still reads build output.
 
 The checks are static (imports in Python, JavaScript/TypeScript and Go; environment reads; folder names) and need no model. Tests (`tests/`, `test_*.py`, `*.test.ts`, `*_test.go` …) are exempt. `groundwork.py layout` prints the map; `layout init|keep|map` records the decision. The session start tells the agent the map, or that the repo keeps its own structure.
 
@@ -323,12 +327,12 @@ Code comes out the same whoever writes it, and whichever agent, because quality 
 
 | `mode` | Meaning |
 | --- | --- |
-| `standard` | GroundWork's toolchain. Python (via `uv`): `ruff format`, `ruff check`, `mypy` (strict), `pytest`. JS/TS: `prettier`, `eslint` with `typescript-eslint` strict (a Next.js app also gets `@next/eslint-plugin-next`), `tsc --noEmit`, `npm test`/`vitest`. Go: `golangci-lint fmt`, `golangci-lint run`, `go vet`, `go test`. The configs ship with GroundWork (`quality init --create` writes them and never overwrites one), and the commands follow the languages present. |
+| `standard` | GroundWork's toolchain. Python (via `uv`): `ruff format`, `ruff check`, `mypy` (strict), `pytest`. JS/TS: `prettier`, `eslint` with `typescript-eslint` strict (a Next.js app also gets `@next/eslint-plugin-next`), `tsc --noEmit`, `npm test`/`vitest`. Go: `golangci-lint fmt`, `golangci-lint run`, `go vet`, `go test`. Rust (a `Cargo.toml`): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`. Browser tests (step `e2e`): the package.json `test:e2e`/`e2e` script, else `npx playwright test` or `npx cypress run` when that runner's config exists. Other languages are counted and mapped but have no default; `quality` names them and their commands are recorded with `quality set`. The configs ship with GroundWork (`quality init --create` writes them and never overwrites one), and the commands follow the languages present. |
 | `keep` | The repo's own tools, recorded as they are (`quality keep` reads Makefile targets, package.json scripts and tool configs). No config is added and no file is reformatted. |
 
-An existing repo is asked before any tool config is added, because a new formatter rewrites every file; adopting the standard makes the reformat its own change. A formatter never rewrites GroundWork's documents: approvals and freshness snapshots hash their exact text, so `quality init --create` adds them to `.prettierignore` (`quality ignore` does it for a repo that already uses prettier). `commands` (and optional `fix`) entries override single steps.
+An existing repo is asked before any tool config is added, because a new formatter rewrites every file; adopting the standard makes the reformat its own change. A formatter never rewrites GroundWork's documents: approvals and freshness snapshots hash their exact text, so `quality init --create` adds them to `.prettierignore` (`quality ignore` does it for a repo that already uses prettier). `commands` (and optional `fix`) entries override single steps. `quality init`, `keep`, `set` and `ignore` take `--dry-run`.
 
-- **`groundwork.py verify`** runs format check, lint, types and tests, and exits 1 if any fails (`--fix` runs the formatter and lint autofix first; `--step` runs one). It runs only when invoked by a person, an agent or CI; no hook executes project tools. A task is done only when verify passes (T900). A rule is never weakened, ignored or skipped to make it pass; a justified suppression names the rule and the reason on the same line.
+- **`groundwork.py verify`** runs format check, lint, types, tests and browser tests, and exits 1 if any fails (`--fix` runs the formatter and lint autofix first; `--step` runs one). It runs only when invoked by a person, an agent or CI; no hook executes project tools. A task is done only when verify passes (T900). A rule is never weakened, ignored or skipped to make it pass; a justified suppression names the rule and the reason on the same line.
 - **The coding rules** every agent follows are written into AGENTS.md → *Code quality* by `quality init`/`keep`, so agents without the plugin read them too: reuse before writing; smallest change that meets the spec; never swallow errors; validate input at entry points; dependencies only via the package manager; comments say why; domain names; tests that test behaviour and mock only connectors; the project's logger and no secrets in logs; small files.
 
 ## 6. Identifiers and traceability
@@ -340,7 +344,8 @@ An existing repo is asked before any tool config is added, because a new formatt
 
 ## 7. Approval
 
-- Approval is a **human act**, recorded in `.groundwork/approvals.json` as a hash of the document body plus the signers.
+- Approval is a **human act**, recorded in `.groundwork/approvals.json` as a hash of the document body plus the signers. The approved body itself is kept in `.groundwork/approved-text.json` (commit both), so `status` and a refused re-approval can show what changed since, committed or not.
+- A previously approved spec is re-approved only with a new entry in its Changes section: a list item (`- 2026-09-30: …` or `1. …`), a dated table row, or a line or heading starting with a date. The heading may be `## Changes`, `## 10. Changes`, `### Changes` or `## Changelog`. A refusal says how many entries it counted then and now, and what changed.
 - A document's approval is valid only while its body is unchanged. Editing it makes the approval **stale** and it must be given again. The `status:` line in the front matter is a courtesy display; the record is the truth.
 - A document with `signoffs_required: N` is approved when N distinct people have approved the same body. A `signoffs_required` that is present but not a whole number (including blank) can never be satisfied: the document stays unapproved whatever record exists, `approve` refuses it, and `check` reports it (GW010, GW026, GW045).
 - `approve` MAY take several documents at once. Every one is checked first (exists, has front matter, no markers, baseline requirements, not an unclassified import); if any fails, **none** is recorded. Each approval is still hashed and recorded against its own document.
@@ -448,7 +453,7 @@ sections; they never invalidate a conforming project.
 | GW100 | E | The `layout` entry is malformed: unknown mode or profile, a role the profile lacks, or a path outside the repo (§5f) |
 | GW101 | W | A folder the profile requires does not exist |
 | GW102 | W | A role imports a role the profile does not allow (e.g. core → connectors) |
-| GW103 | W | A library or call that reaches an outside system (SDK, HTTP, database, `fetch`) is used outside connectors |
+| GW103 | W | A library or call that reaches an outside system (SDK, HTTP, database, `fetch`) is used outside connectors (build output is not read: §5f) |
 | GW104 | W | Code sits in no role folder (not mapped, not wiring, not legacy) |
 | GW105 | W | Environment variables are read outside config (anywhere, in a library) |
 | GW106 | W | A folder or file is named `utils`, `helpers`, `common`, `misc`, `shared` or similar |
@@ -472,6 +477,7 @@ sections; they never invalidate a conforming project.
 | GW129 | W | A `converted` request's target document is missing or lacks a `from_request` backlink |
 | GW130 | W | A person listed in `approvers:` is not listed in `PROJECT.md`'s people table |
 | GW131 | W | Specs written before GroundWork (no `rfc:`, no `origin:`) are not adopted yet; reported once per repo, and they are not held to GW020 until classified as planned |
+| GW132 | W | An RFC or spec that is not approved still carries the template's guidance comments (`<!-- … -->`); a comment the author wrote is not counted |
 
 Unfinished documents are reported once (GW002/GW025) and otherwise skipped: a scaffold cannot
 yet be judged on shape. A finished document is held to the standard in full.

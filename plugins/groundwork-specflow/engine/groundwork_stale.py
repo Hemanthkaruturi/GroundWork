@@ -1,8 +1,9 @@
 """What changed in a document since it was approved.
 
-An approval keeps only a hash of the approved body, so the approved text is found in git history:
-the newest committed version of the file whose body hashes the same. Nothing is guessed when it
-isn't there (approved, then edited before any commit)."""
+An approval keeps a hash of the approved body and, since 0.1.33, the body itself
+(`.groundwork/approved-text.json`). For an older approval the approved text is found in git history:
+the newest committed version of the file whose body hashes the same. Nothing is guessed when neither
+has it (approved with an older engine, then edited before any commit)."""
 
 from __future__ import annotations
 
@@ -114,17 +115,22 @@ def explain(path: Path, ctx: C.Ctx) -> list[str]:
     rec = C.load_approvals(root).get(rel)
     if not rec:
         return []
-    found = approved_version(path, rec.get("hash", ""))
+    want = rec.get("hash", "")
+    kept = C.approved_text(root, rel, want)
+    found = ("kept at approval", kept) if kept is not None else None
+    if found is None:
+        hit = approved_version(path, want)
+        found = (f"commit {hit[0]}", hit[1]) if hit else None
     if not found:
         return [
             (
-                "the approved version was never committed, so what changed can't be shown; "
-                "ask the user rather than guessing"
+                "the approved text was not kept (approved with an older GroundWork) and was never committed, "
+                "so what changed can't be shown; ask the user rather than guessing"
             )
         ]
-    commit, old = found
+    where, old = found
     lines = describe_change(old, path.read_text(encoding="utf-8"))
-    head = f"changed since the approved version (commit {commit}):"
+    head = f"changed since the approved version ({where}):"
     return [head, *lines] if lines else [head + " no visible body change"]
 
 

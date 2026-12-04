@@ -37,6 +37,14 @@ Recommend *keep* unless the user has said they want the standard here; a half-mi
 
 Only change a recorded decision when the user asks (`--force`).
 
+**Switching profile or root.** It changes only where new code goes; no file moves, and existing code outside the new role folders is left behind (GW104). Before asking, run the switch with `--dry-run` and put what it lists in the question, e.g. *"Switch to the web profile? `src/api/` (12 files) would sit in no role folder; nothing moves."* Never describe a switch as "only where new code goes" without that list.
+
+**Picking a role to map.** Offer only the roles of the recorded profile (`groundwork.py layout --json` → `folders`). A role from another profile (`pages` in a `service` repo) is refused; offering it means offering a profile switch, asked as its own question.
+
+**Build output.** A file a build tool writes into the tree (a WebAssembly loader, generated API client, bundle) is not code anyone edits. Files with a generator's header, `.min.js` bundles and the JS loader next to a `.wasm` module are skipped already. Anything else: ask the user, then `groundwork.py layout map --generated <folder>`; no check reads it again. Never mark hand-written code as generated to silence a finding.
+
+`layout init`, `keep` and `map` take `--dry-run`: they print what they would record and write nothing.
+
 ## The standard layout
 
 ```
@@ -103,7 +111,7 @@ Code reads secrets **only from environment variables**. Never write a key, token
 - a folder or file has a vague name (`utils`, `helpers` and the like);
 - connector code sits loose in `connectors/`.
 
-A malformed `layout` entry is an error. Fix a finding by moving the code to the right folder, or, for existing code in a migrating repo, by mapping or marking the folder legacy. In a `keep` repo nothing is checked.
+A malformed `layout` entry is an error. Fix a finding by moving the code to the right folder, or, for existing code in a migrating repo, by mapping or marking the folder legacy. A finding on build output is fixed by recording the folder as generated (above). In a `keep` repo nothing is checked.
 
 In **write-plan**, §2 *Affected modules and files* names each file's role folder (standard) or the existing folder it follows (keep).
 

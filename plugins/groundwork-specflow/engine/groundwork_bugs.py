@@ -209,12 +209,8 @@ def bug_state(ctx: C.Ctx, slug: str) -> BugState:
                 add("GW062", "error", f"amends {feat}: that feature does not exist")
                 continue
             sp = C.doc_state(fd / "spec.md", rc)
-            changes = re.search(
-                r"^## Changes\b(.*?)(?=^## |\Z)",
-                (fd / "spec.md").read_text(encoding="utf-8"),
-                re.MULTILINE | re.DOTALL,
-            )
-            if not changes or slug not in changes.group(1):
+            changes = C.changes_section((fd / "spec.md").read_text(encoding="utf-8"))
+            if not changes or slug not in changes:
                 add(
                     "GW062",
                     "error",

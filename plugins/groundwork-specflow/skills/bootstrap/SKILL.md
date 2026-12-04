@@ -19,7 +19,7 @@ description: Create or complete the foundation documents (PROJECT.md, ARCHITECTU
 1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" status`. If the level is **unknown**, stop and ask
    the user: is this a repo (`git init`) or a workspace holding several repos (`groundwork.py mark-workspace`)?
    At a **workspace**, decide *Workspace in git* (below) before step 2 if `status` says it is not decided.
-2. Run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" init` (add `--dry-run` first if the project already has documents).
+2. Run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" init` (add `--dry-run` first if the project already has documents). `--dry-run` exists on `init`, `adopt-specs`, `submodules init`, `layout init|keep|map` and `quality init|keep|set|ignore`; no other command takes it.
    It creates only what is missing, records the standard version, and writes **`.groundwork/discovery.json`**: evidence about the existing
    codebase (languages, manifests and their scripts/dependencies, entry points, tests, CI/infra, existing docs, git history and top contributors).
    **Read it before asking anything** — never ask what the evidence already answers, and never present evidence as a decision.

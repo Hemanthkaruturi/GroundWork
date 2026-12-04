@@ -6,7 +6,11 @@ A repo records one decision in `.groundwork/config.json` under `"layout"`:
   {"mode": "standard", "profile": "service", "root": "src/shop",
    "folders": {"connectors": ["src/shop/clients"]},  existing folders mapped to a role (optional)
    "wiring": ["src/shop/app.py"],                   files that may import everything (optional, added to defaults)
-   "legacy": ["src/shop/old"]}                      not yet migrated; exempt until moved (optional)
+   "legacy": ["src/shop/old"],                      not yet migrated; exempt until moved (optional)
+   "generated": ["web/pages/pkg"]}                  build output a tool writes into the tree; never checked (optional)
+
+`generated` works in either mode. Files a build tool marks as generated (an `@generated` or `DO NOT EDIT`
+header, a `.min.js` bundle, the JS loader beside a `.wasm` module) are skipped without being listed.
 
 The checks are static (imports, env reads, folder names), need no model, and only ever warn (GW101–GW107);
 `check --strict` makes them binding. A malformed `layout` entry is an error (GW100).
@@ -317,6 +321,14 @@ ENV_READ = {
         r"\bos\.(Getenv|LookupEnv|Environ)\s*\(|\bgodotenv\.(Load|Overload|Read)\s*\("
     ),
 }
+# Build output: a header a generator writes, a minified bundle, or the JS loader a WebAssembly build
+# (wasm-bindgen, wasm-pack, Emscripten) writes next to its `.wasm` module. Read from the first 1 KB only.
+GENERATED_HEADER = re.compile(
+    r"@generated\b|\bDO NOT EDIT\b|\bauto-?generated\b|\bautomatically generated\b"
+    r"|\b(?:file|code) (?:is |was )?(?:automatically )?generated\b",
+    re.IGNORECASE,
+)
+GENERATED_NAME = re.compile(r"\.min\.[cm]?js$|\.bundle\.[cm]?js$", re.IGNORECASE)
 JS_FETCH = re.compile(
     r"(?<![\w.$])(fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(|new\s+(XMLHttpRequest|WebSocket|EventSource)\b"
 )
@@ -334,6 +346,36 @@ JS_IMPORT = re.compile(
 GO_BLOCK = re.compile(r"^import\s*\((.*?)\)", re.MULTILINE | re.DOTALL)
 GO_SINGLE = re.compile(r'^import\s+(?:[\w.]+\s+)?"([^"]+)"', re.MULTILINE)
 GO_PATH = re.compile(r'"([^"]+)"')
+
+
+# Languages the layout rules do not read, still code: the code map and the quality toolchain count them.
+OTHER_LANGS = {
+    ".rs": "Rust",
+    ".c": "C/C++",
+    ".h": "C/C++",
+    ".cc": "C/C++",
+    ".cpp": "C/C++",
+    ".cxx": "C/C++",
+    ".hh": "C/C++",
+    ".hpp": "C/C++",
+    ".java": "Java",
+    ".kt": "Kotlin",
+    ".kts": "Kotlin",
+    ".cs": "C#",
+    ".rb": "Ruby",
+    ".php": "PHP",
+    ".swift": "Swift",
+    ".scala": "Scala",
+    ".dart": "Dart",
+    ".ex": "Elixir",
+    ".exs": "Elixir",
+    ".zig": "Zig",
+}
+
+
+def other_lang(path: str) -> str | None:
+    """The name of a language the layout rules do not read (Rust, C/C++, Java …), or None."""
+    return OTHER_LANGS.get(PurePosixPath(path).suffix.lower())
 
 
 def lang(path: str) -> str | None:
@@ -358,6 +400,7 @@ class Layout:
     )  # effective layer -> repo-relative paths
     wiring: list[str] = field(default_factory=list)
     legacy: list[str] = field(default_factory=list)
+    generated: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -387,6 +430,14 @@ def _paths(v) -> list[str]:
     )
 
 
+def _outside(p: str) -> bool:
+    return (
+        p.startswith("/")
+        or ".." in PurePosixPath(p).parts
+        or bool(re.match(r"^[A-Za-z]:", p))
+    )
+
+
 def load(repo: Path, cfg: dict | None = None) -> Layout | None:
     """The repo's layout decision, or None when it has not been made yet."""
     raw = (cfg if cfg is not None else C.read_config(repo)).get("layout")
@@ -402,9 +453,21 @@ def load(repo: Path, cfg: dict | None = None) -> Layout | None:
             "standard",
             problems=[f'unknown layout mode "{mode}" (use "standard" or "keep")'],
         )
+    generated = [_rel(x) for x in _paths(raw.get("generated"))]
+    bad = [
+        f'path "{p}" must be relative to the repo and stay inside it'
+        for p in _paths(raw.get("generated"))
+        if _outside(p)
+    ]
     if mode == "keep":
-        return Layout("keep")
-    lay = Layout("standard", str(raw.get("profile", "")), _rel(raw.get("root", ".")))
+        return Layout("keep", generated=generated, problems=bad)
+    lay = Layout(
+        "standard",
+        str(raw.get("profile", "")),
+        _rel(raw.get("root", ".")),
+        generated=generated,
+        problems=bad,
+    )
     if lay.profile not in PROFILES:
         lay.problems.append(
             f'unknown profile "{lay.profile}" (use one of: {", ".join(PROFILES)})'
@@ -416,11 +479,7 @@ def load(repo: Path, cfg: dict | None = None) -> Layout | None:
         *_paths(raw.get("wiring")),
         *_paths(raw.get("legacy")),
     ]:
-        if (
-            p.startswith("/")
-            or ".." in PurePosixPath(p).parts
-            or re.match(r"^[A-Za-z]:", p)
-        ):
+        if _outside(p):
             lay.problems.append(
                 f'path "{p}" must be relative to the repo and stay inside it'
             )
@@ -430,8 +489,15 @@ def load(repo: Path, cfg: dict | None = None) -> Layout | None:
         folders = {}
     for k in folders:
         if k not in lay.layers:
+            other = [n for n, pr in PROFILES.items() if k in pr["imports"]]
             lay.problems.append(
-                f'"{k}" is not a folder role of the {lay.profile} profile ({", ".join(lay.layers)})'
+                f'"{k}" is not a folder role of the {lay.profile} profile; its roles are: {", ".join(lay.layers)}'
+                + (
+                    f' ("{k}" belongs to the {" and ".join(other)} profile; switching profile is '
+                    "`layout init --profile <p> --force`, made only when the user asks)"
+                    if other
+                    else ""
+                )
             )
     for layer in lay.layers:
         home = _rel(
@@ -471,6 +537,45 @@ def is_legacy(lay: Layout, rel: str) -> bool:
     return any(_under(rel, x) for x in lay.legacy)
 
 
+def generated_paths(repo: Path, cfg: dict | None = None) -> list[str]:
+    """The folders and files the repo marked as build output, whatever its layout decision."""
+    raw = (cfg if cfg is not None else C.read_config(repo)).get("layout")
+    return (
+        [_rel(x) for x in _paths(raw.get("generated")) if not _outside(x)]
+        if isinstance(raw, dict)
+        else []
+    )
+
+
+def whole_repo(repo: Path, cfg: dict | None = None) -> Layout:
+    """Every code file of the repo, whatever its layout, minus what it marked as build output."""
+    return Layout("keep", generated=generated_paths(repo, cfg))
+
+
+def is_generated(repo: Path, lay: Layout, rel: str) -> bool:
+    """Build output: a path the repo listed under `generated`, or a file whose name or header says so."""
+    if any(_under(rel, g) for g in lay.generated):
+        return True
+    p = PurePosixPath(rel)
+    if GENERATED_NAME.search(p.name):
+        return True
+    if lang(rel) == "js":
+        d = repo / p.parent
+        try:
+            if any(
+                w.suffix == ".wasm" and w.name.startswith(p.stem) for w in d.iterdir()
+            ):
+                return True
+        except OSError:
+            pass
+    try:
+        with open(repo / rel, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(1024)
+    except OSError:
+        return False
+    return bool(GENERATED_HEADER.search(head))
+
+
 def is_test(rel: str) -> bool:
     p = PurePosixPath(rel)
     return bool(TEST_FILE.match(p.name)) or any(x in TEST_DIRS for x in p.parts[:-1])
@@ -486,7 +591,15 @@ def _scan_roots(lay: Layout) -> list[str]:
     return [r for r in roots if not any(o != r and _under(r, o) for o in roots)]
 
 
-def code_files(repo: Path, lay: Layout, limit: int = 5000) -> list[str]:
+def code_files(
+    repo: Path,
+    lay: Layout,
+    limit: int = 5000,
+    skip_generated: bool = True,
+    all_langs: bool = False,
+) -> list[str]:
+    """Code files under the layout's folders: Python, JS/TS and Go, plus every language in OTHER_LANGS
+    with `all_langs`. Build output is left out unless `skip_generated` is False."""
     out: list[str] = []
     for top in _scan_roots(lay):
         base = repo / top
@@ -513,10 +626,18 @@ def code_files(repo: Path, lay: Layout, limit: int = 5000) -> list[str]:
                     "coverage",
                 }
                 and not is_legacy(lay, _rel(f"{rd}/{x}"))
+                and not (
+                    skip_generated
+                    and any(_under(_rel(f"{rd}/{x}"), g) for g in lay.generated)
+                )
             )
             for f in sorted(files):
                 rel = _rel(f"{rd}/{f}")
-                if lang(rel) and not (Path(d) / f).is_symlink():
+                if (
+                    (lang(rel) or (all_langs and other_lang(rel)))
+                    and not (Path(d) / f).is_symlink()
+                    and not (skip_generated and is_generated(repo, lay, rel))
+                ):
                     out.append(rel)
                     if len(out) >= limit:
                         return out
@@ -670,7 +791,9 @@ class Finding:
 def assess(repo: Path, cfg: dict | None = None) -> list[Finding]:
     """Everything that breaks the declared layout. Empty when no layout is declared or the repo keeps its own."""
     lay = load(repo, cfg)
-    if lay is None or lay.mode == "keep":
+    if lay is None:
+        return []
+    if lay.mode == "keep" and not lay.problems:
         return []
     if lay.problems:
         return [
@@ -808,7 +931,8 @@ def assess(repo: Path, cfg: dict | None = None) -> list[Finding]:
                     "GW103",
                     rel,
                     f"line {_line(text, m.start())}: {layer}/ calls the network directly ({m.group(0).strip('( ')})",
-                    "put the call in a connector and call that",
+                    "put the call in a connector and call that; if a build tool wrote this file, "
+                    f"record its folder as build output: groundwork.py layout map --generated {PurePosixPath(rel).parent.as_posix()}",
                 )
             )
         m = ENV_READ[lg].search(text)
@@ -998,7 +1122,7 @@ def has_code(repo: Path, limit: int = 4000) -> bool:
         ]
         for f in files:
             n += 1
-            if lang(f) and not is_test(f):
+            if (lang(f) or other_lang(f)) and not is_test(f):
                 return True
             if n > limit:
                 return False
@@ -1103,7 +1227,14 @@ def render(repo: Path) -> str:
             )
         return "\n".join(lines)
     if lay.mode == "keep":
-        return "This repo keeps its own structure (layout mode: keep). New code follows the existing patterns."
+        return (
+            "This repo keeps its own structure (layout mode: keep). New code follows the existing patterns."
+            + (
+                "\n  build output (never checked): " + ", ".join(lay.generated)
+                if lay.generated
+                else ""
+            )
+        )
     if lay.problems:
         return "Invalid layout entry:\n" + "\n".join("  " + p for p in lay.problems)
     imp = PROFILES[lay.profile]["imports"]
@@ -1132,6 +1263,8 @@ def render(repo: Path) -> str:
         lines.append(
             "  not yet migrated (exempt from checks): " + ", ".join(lay.legacy)
         )
+    if lay.generated:
+        lines.append("  build output (never checked): " + ", ".join(lay.generated))
     return "\n".join(lines)
 
 
@@ -1163,6 +1296,7 @@ def as_json(lay: Layout | None) -> str:
             "folders": lay.folders,
             "wiring": lay.wiring,
             "legacy": lay.legacy,
+            "generated": lay.generated,
             "problems": lay.problems,
         },
         indent=2,

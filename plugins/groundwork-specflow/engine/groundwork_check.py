@@ -269,7 +269,27 @@ def _approval_claims(r: Report, st: C.DocState, rule: str) -> None:
             rule,
             st.path,
             f"front matter says approved but the approval is invalid ({why})",
-            "a human must run /groundwork-specflow:approve again",
+            "a human must run /groundwork-specflow:approve again"
+            + (
+                "; `groundwork.py status` shows what changed, and a spec needs a new dated line "
+                "under '## Changes' first"
+                if st.status == "stale"
+                else ""
+            ),
+        )
+
+
+def _guidance_left(r: Report, st: C.DocState, text: str, *templates: str) -> None:
+    """A draft still holding the template's instructions looks unfinished to its reviewer (GW132)."""
+    if st.approved:
+        return
+    n = C.template_guidance_left(text, *templates)
+    if n:
+        r.warn(
+            "GW132",
+            st.path,
+            f"{n} of the template's guidance comment(s) (<!-- ... -->) are still in the draft",
+            "fill the section, then delete the comment before asking anyone to review",
         )
 
 
@@ -291,6 +311,7 @@ def check_rfcs(ctx: C.Ctx, r: Report) -> None:
                 p,
                 f"RFC is unfinished ({st.placeholders} unresolved marker(s))",
             )
+        _guidance_left(r, st, text, "RFC.md", "RFC-repo.md")
         miss = [f for f in RFC_FIELDS if f not in meta]
         if miss:
             r.err("GW010", p, "front matter missing: " + ", ".join(miss))
@@ -687,6 +708,7 @@ def _feature(ctx: C.Ctx, r: Report, fdir: Path, spec: C.DocState) -> None:
                 s.path,
                 f"{name}.md is unfinished ({s.placeholders} unresolved marker(s))",
             )
+    _guidance_left(r, spec, stext, "spec.md")
     if spec.placeholders:
         r.warn(
             "GW025",
@@ -886,10 +908,8 @@ def check_relations(ctx: C.Ctx, r: Report, workspace_wide: bool) -> None:
             text = (trc.repo / "specs" / e.dst[1] / "spec.md").read_text(
                 encoding="utf-8"
             )
-            ch = re.search(
-                r"^## Changes\b(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
-            )
-            if not ch or e.src[1] not in ch.group(1):
+            ch = C.changes_section(text)
+            if not ch or e.src[1] not in ch:
                 r.err(
                     "GW072",
                     trc.repo / "specs" / e.dst[1] / "spec.md",

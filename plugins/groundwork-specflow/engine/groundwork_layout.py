@@ -323,10 +323,14 @@ ENV_READ = {
 }
 # Build output: a header a generator writes, a minified bundle, or the JS loader a WebAssembly build
 # (wasm-bindgen, wasm-pack, Emscripten) writes next to its `.wasm` module. Read from the first 1 KB only.
+# The marker must open a comment line, so a hand-written file that merely mentions "auto-generated IDs"
+# in its first lines is still checked.
 GENERATED_HEADER = re.compile(
-    r"@generated\b|\bDO NOT EDIT\b|\bauto-?generated\b|\bautomatically generated\b"
-    r"|\b(?:file|code) (?:is |was )?(?:automatically )?generated\b",
-    re.IGNORECASE,
+    r"^[ \t]*(?://+|#+|/?\*+|<!--|--)[ \t!]*"
+    r"(?:.*?(?:@generated\b|\bDO NOT EDIT\b)"
+    r"|(?:this[ \t]+)?(?:(?:file|code|module)[ \t]+(?:is[ \t]+|was[ \t]+|has[ \t]+been[ \t]+)?)?"
+    r"(?:auto-?generated|automatically[ \t]+generated|generated[ \t]+(?:by|from)\b))",
+    re.IGNORECASE | re.MULTILINE,
 )
 GENERATED_NAME = re.compile(r"\.min\.[cm]?js$|\.bundle\.[cm]?js$", re.IGNORECASE)
 JS_FETCH = re.compile(
@@ -563,7 +567,8 @@ def is_generated(repo: Path, lay: Layout, rel: str) -> bool:
         d = repo / p.parent
         try:
             if any(
-                w.suffix == ".wasm" and w.name.startswith(p.stem) for w in d.iterdir()
+                w.suffix == ".wasm" and w.stem in (p.stem, p.stem + "_bg")
+                for w in d.iterdir()
             ):
                 return True
         except OSError:

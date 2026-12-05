@@ -93,8 +93,15 @@ class ChangeProtocol(CheckBase):
             ("## Changes\n_None yet._\n<!-- - 2026-01-01: example -->\n", 0),
             ("## Changes\n- 2026-01-01: a\n## 2. Other\n- not a change\n", 1),
             ("No section here.\n- 2026-01-01: a\n", 0),
+            # a subsection that merely starts with the word is not the Changes section
+            ("### Changes to the API\n- new field\n## Changes\n- 2026-01-01: a\n", 1),
         ):
             self.assertEqual(C.changes_count(text), n, text)
+        noted = C.append_change_note(
+            "## Requirements\n### Changes to the API\n- x\n\n## Changes\n\n- 2026-01-01: a\n",
+            "b",
+        )
+        self.assertLess(noted.index("## Changes\n"), noted.index(": b"))
 
     def test_after_the_spec_changes_downstream_must_be_reverified_before_code(self):
         self.assertFalse(denied(self.api, self.code())[0])

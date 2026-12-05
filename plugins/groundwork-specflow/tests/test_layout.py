@@ -330,6 +330,20 @@ class GeneratedOutput(StandardRules):
         write(self.repo, "src/pages/vendor.min.js", "fetch('/y')\n")
         self.assertEqual(self.messages("GW103"), [])
 
+    def test_hand_written_code_that_only_mentions_generation_is_still_checked(self):
+        self.init("web", "src")
+        write(
+            self.repo,
+            "src/pages/ids.js",
+            "/** Shows the auto-generated IDs the server hands out. */\nexport const ids = () => fetch('/ids')\n",
+        )
+        (self.repo / "src/pages/app.wasm").write_bytes(b"\0asm")
+        write(self.repo, "src/pages/a.js", "export const a = () => fetch('/a')\n")
+        self.assertEqual(
+            sorted(m.split()[0] for m in self.messages("GW103")),
+            ["src/pages/a.js", "src/pages/ids.js"],
+        )
+
     def test_a_marked_folder_is_skipped_and_the_hint_says_how(self):
         self.init("web", "src")
         write(self.repo, "src/pages/out/loader.js", "fetch('/z.bin')\n")

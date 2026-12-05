@@ -453,9 +453,10 @@ def template_guidance_left(text: str, *templates: str) -> int:
 
 
 # The Changes heading as people and agents actually write it: `## Changes`, `## 10. Changes`,
-# `### Changes`, `## Change log`, `## Changelog`, `## Change history`.
+# `### Changes`, `## Change log`, `## Changelog`, `## Change history`. Nothing may follow the name, so
+# `### Changes to the API` inside a requirements section is not taken for it.
 _CHANGES_HEAD = re.compile(
-    r"^(#{2,3})[ \t]+(?:\d+[.)]?[ \t]+)?(?:changes|change[ \t]*log|change[ \t]+history)\b[^\n]*$",
+    r"^(#{2,3})[ \t]+(?:\d+[.)]?[ \t]+)?(?:changes|change[ \t]*log|change[ \t]+history)[ \t]*:?[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
 )
 _DATE = r"\d{4}-\d{2}-\d{2}"

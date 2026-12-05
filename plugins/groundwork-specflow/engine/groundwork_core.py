@@ -422,24 +422,122 @@ def doc_state(path: Path, ctx: Ctx) -> DocState:
     return DocState(path, True, status, signers, needed or 0, placeholders, meta)
 
 
+_HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
+
+
+def _guidance_patterns(templates: tuple[str, ...]) -> list[re.Pattern]:
+    out = []
+    for name in templates:
+        try:
+            t = (TEMPLATES / name).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for m in _HTML_COMMENT.finditer(split_fm(t)[1]):
+            norm = " ".join(m.group(1).split())
+            if norm:
+                pat = re.escape(norm).replace(r"\ ", r"\s+")
+                pat = re.sub(r"\\\{\\\{\w+\\\}\\\}", ".*?", pat)
+                out.append(re.compile(pat, re.IGNORECASE | re.DOTALL))
+    return out
+
+
+def template_guidance_left(text: str, *templates: str) -> int:
+    """How many of the templates' guidance comments (``<!-- ... -->``) are still in the document's body.
+    A comment the author wrote is not counted; only the template's own instructions are."""
+    pats = _guidance_patterns(templates)
+    return sum(
+        1
+        for m in _HTML_COMMENT.finditer(split_fm(text)[1])
+        if any(p.fullmatch(" ".join(m.group(1).split())) for p in pats)
+    )
+
+
+# The Changes heading as people and agents actually write it: `## Changes`, `## 10. Changes`,
+# `### Changes`, `## Change log`, `## Changelog`, `## Change history`. Nothing may follow the name, so
+# `### Changes to the API` inside a requirements section is not taken for it.
+_CHANGES_HEAD = re.compile(
+    r"^(#{2,3})[ \t]+(?:\d+[.)]?[ \t]+)?(?:changes|change[ \t]*log|change[ \t]+history)[ \t]*:?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_DATE = r"\d{4}-\d{2}-\d{2}"
+# One entry: a list item, a table row carrying a date, or a line or heading that starts with a date.
+_CHANGE_ENTRY = re.compile(
+    rf"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+\S|\|.*{_DATE}|(?:#+[ \t]*)?(?:\*\*|__)?{_DATE})",
+    re.MULTILINE,
+)
+
+
+def changes_section(text: str) -> str | None:
+    """The body of a document's Changes section, or None when it has none."""
+    m = _CHANGES_HEAD.search(text)
+    if not m:
+        return None
+    level = len(m.group(1))
+    end = re.compile(rf"^#{{1,{level}}}[ \t]", re.MULTILINE).search(text, m.end())
+    return text[m.end() : end.start() if end else len(text)]
+
+
 def changes_count(text: str) -> int:
-    """Entries in a spec's '## Changes' section (dated lines saying what changed and why)."""
-    m = re.search(r"^## Changes\b(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
-    return len(re.findall(r"^\s*[-*] ", m.group(1), re.MULTILINE)) if m else 0
+    """Entries in a document's Changes section (dated lines saying what changed and why). Template
+    comments and lines such as "_None yet._" are not entries."""
+    sec = changes_section(text)
+    if sec is None:
+        return 0
+    sec = _HTML_COMMENT.sub("", sec)
+    return sum(
+        1
+        for m in _CHANGE_ENTRY.finditer(sec)
+        if not re.match(r"\|\s*:?-{3,}", m.group(0).strip())
+    )
 
 
 def append_change_note(text: str, note: str) -> str:
-    """Insert a dated line into ``## Changes`` (creating the section if missing)."""
+    """Insert a dated line into the Changes section (creating ``## Changes`` if missing)."""
     entry = f"- {time.strftime('%F')}: {note.strip()}"
     lines = text.replace("\r\n", "\n").splitlines()
     for idx, line in enumerate(lines):
-        if re.match(r"^## Changes\b", line.strip(), re.IGNORECASE):
+        if _CHANGES_HEAD.match(line.strip()):
             ins = idx + 1
             while ins < len(lines) and lines[ins].strip() == "":
                 ins += 1
             lines.insert(ins, entry)
             return "\n".join(lines).rstrip("\n") + "\n"
     return text.rstrip("\n") + f"\n\n## Changes\n\n{entry}\n"
+
+
+# --- the approved text ----------------------------------------------------------------
+# An approval record keeps a hash. The approved body itself is kept beside it, so what changed since
+# can always be shown, committed or not (approvals made before this was kept fall back to git history).
+
+
+def _approved_text_file(root: Path) -> Path:
+    return root / ".groundwork" / "approved-text.json"
+
+
+def approved_text(root: Path, rel: str, want: str) -> str | None:
+    """The approved body of ``rel`` whose hash is ``want``, when it was kept."""
+    try:
+        store = json.loads(_approved_text_file(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    rec = store.get(rel) if isinstance(store, dict) else None
+    if isinstance(rec, dict) and rec.get("hash") == want:
+        body = rec.get("body")
+        return body if isinstance(body, str) else None
+    return None
+
+
+def keep_approved_text(root: Path, rel: str, text: str) -> None:
+    f = _approved_text_file(root)
+    try:
+        store = json.loads(f.read_text(encoding="utf-8"))
+        store = store if isinstance(store, dict) else {}
+    except (OSError, ValueError):
+        store = {}
+    body = split_fm(text)[1]
+    store[rel] = {"hash": body_hash(text), "body": body.strip() + "\n"}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(store, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def _open_questions_problem(path: Path, ctx: Ctx, meta: dict, body: str) -> str | None:
@@ -532,10 +630,23 @@ def approve_preflight(
         and changes_count(text) <= rec.get("changes", 0)
         and not has_note
     ):
+        import groundwork_stale as ST
+
+        had, now = rec.get("changes", 0), changes_count(text)
+        found = (
+            f"Its Changes section has {now} entr{'y' if now == 1 else 'ies'}, the same as when it was approved "
+            f"({had}), so no new line is recorded yet."
+            if changes_section(text) is not None
+            else "It has no Changes section: the heading must read '## Changes'."
+        )
+        what = ST.explain(path, ctx)
         return (
-            "this spec was approved before and has changed since. Record what changed and why as a dated line under "
-            "'## Changes' (after the required sections), e.g. '- 2026-09-30: FR-6 now means the exact, unrounded payment "
-            "(found while planning; user chose this reading)', then approve again."
+            "this spec was approved before and has changed since. "
+            + found
+            + " Record what changed and why as a new dated line under '## Changes' (after the required sections), "
+            "e.g. '- 2026-09-30: FR-6 now means the exact, unrounded payment (found while planning; user chose this "
+            "reading)', or pass --change-note, then approve again."
+            + ("\n" + "\n".join("  " + ln for ln in what) if what else "")
         )
     return None
 
@@ -588,6 +699,7 @@ def approve(
     f = _approvals_file(root)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
+    keep_approved_text(root, rel, text)
     needed = effective_needed(meta)
     done_cnt = _counted_signoffs([s["who"] for s in rec["signers"]], meta, ctx)
     done = needed is not None and done_cnt >= needed
@@ -1074,7 +1186,14 @@ def evals_status(fdir: Path) -> str:
     p = fdir / "evals.md"
     if not p.is_file():
         return ""
-    s = str(split_fm(p.read_text(encoding="utf-8", errors="replace"))[0].get("status") or "").strip().lower()
+    s = (
+        str(
+            split_fm(p.read_text(encoding="utf-8", errors="replace"))[0].get("status")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
     if s in ("passed", "pass"):
         return "passed"
     return "failed" if s in ("failed", "failing", "fail") else "pending"

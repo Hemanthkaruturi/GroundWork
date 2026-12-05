@@ -14,7 +14,9 @@ from typing import Any
 
 # Where a spec came from (its front matter):
 PLANNED = ""  # a GroundWork feature: `rfc:` set, no `origin:`
-PRE_GROUNDWORK = "pre-groundwork"  # written before GroundWork: neither `rfc:` nor `origin:`
+PRE_GROUNDWORK = (
+    "pre-groundwork"  # written before GroundWork: neither `rfc:` nor `origin:`
+)
 IMPORTED = "imported"  # adopted by `adopt-specs`, waiting to be classified
 ARCHIVED = "archived"  # imported and classified as archived
 BASELINE = "baseline"  # describes behaviour that already exists
@@ -122,9 +124,7 @@ def feature(
 
     if not started:
         if unfilled:
-            return (
-                f"Fill in {', '.join(unfilled)}, or delete {folder}/ if this work is not going ahead."
-            )
+            return f"Fill in {', '.join(unfilled)}, or delete {folder}/ if this work is not going ahead."
         rfc = next((d for d in docs if d.get("type") == "rfc"), None)
         if rfc is not None and rfc.get("approval") != "approved":
             return _sign_off(rfc, _doc_name(rfc))
@@ -137,7 +137,9 @@ def feature(
             return f"Write {missing[0]}."
         if open_tasks:
             first = open_tasks[0]
-            return _short(f"Start building: {first.get('id') or ''} {first.get('title') or ''}".strip())
+            return _short(
+                f"Start building: {first.get('id') or ''} {first.get('title') or ''}".strip()
+            )
         return "Write the tasks."
 
     if not open_tasks:
@@ -150,8 +152,12 @@ def feature(
         return f"Write the handover: {folder}/handover.md."
     if waiting_on:
         return _waiting(waiting_on[0])
-    current = next((t for t in open_tasks if t.get("state") == "in_progress"), open_tasks[0])
-    return _short(f"Next step: {current.get('id') or ''} {current.get('title') or ''}".strip())
+    current = next(
+        (t for t in open_tasks if t.get("state") == "in_progress"), open_tasks[0]
+    )
+    return _short(
+        f"Next step: {current.get('id') or ''} {current.get('title') or ''}".strip()
+    )
 
 
 def bug(*, stage: str, reported_by: str = "", owner: str = "") -> str:

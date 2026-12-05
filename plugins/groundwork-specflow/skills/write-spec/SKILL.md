@@ -27,6 +27,7 @@ Precondition: this repo's RFC is **approved** (`groundwork.py status` shows it).
 6. Unknowns → `[NEEDS CLARIFICATION: …]`; ask the user; resolve; never guess.
 7. The RFC's §7 holds the constitution check; the spec has none. If a requirement touches a rule the RFC did not consider, that is a discovery (the protocol in **write-plan**): say so, ask, and amend the RFC — never add a check section here.
 7b. If the spec **amends** another feature: edit that spec now, add a dated line naming this feature under its `## Changes` section (after the required sections), and ask the user to re-approve it too. An extension specifies only its delta. When the target is a **baseline** (existing behaviour), also update its requirement text and state in this spec what must be preserved; the baseline must be approved and unchanged, or the relation is refused (GW076).
+7c. **Finish the draft before asking for review.** No `[TODO]` left; delete every template guidance comment (`<!-- … -->`); run `groundwork.py check` and clear every error and the GW025/GW132 warnings for this spec. A reviewer should never have to ask for the rest to be filled.
 8. Ask the user to review and run `/groundwork-specflow:approve <path to spec.md>`. **Stop** until approved.
 
 Finally run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" check` and fix every error it reports for this document before asking the user to review.

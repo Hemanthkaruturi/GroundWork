@@ -29,7 +29,9 @@ class CheckBase(Base):
         p = self.fdir / "evals.md"
         text = p.read_text(encoding="utf-8")
         if _re.search(r"^status:.*$", text.split("\n---", 1)[0], _re.MULTILINE):
-            text = _re.sub(r"^status:.*$", f"status: {status}", text, count=1, flags=_re.MULTILINE)
+            text = _re.sub(
+                r"^status:.*$", f"status: {status}", text, count=1, flags=_re.MULTILINE
+            )
         else:
             text = text.replace("---\n", f"---\nstatus: {status}\n", 1)
         p.write_text(text, encoding="utf-8")

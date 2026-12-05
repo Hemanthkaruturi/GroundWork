@@ -48,9 +48,9 @@ def engine_version() -> str:
     plugin_json = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
     try:
         data = json.loads(plugin_json.read_text(encoding="utf-8"))
-        return str(data.get("version") or "0.1.32")
+        return str(data.get("version") or "0.1.33")
     except (OSError, ValueError):
-        return "0.1.32"
+        return "0.1.33"
 
 
 def _redact_line(line: str) -> str:
@@ -810,7 +810,9 @@ def _export_single_repo(
             # review, partly signed or changed after approval keeps the work open.
             # (Drafts left on built work are not sign-off requests; see awaits_approval.)
             unsigned = [d for d in docs if d.get("approval") in ("in-review", "stale")]
-            finished = str(spec_meta.get("status") or "").lower() == "done" or handover_done
+            finished = (
+                str(spec_meta.get("status") or "").lower() == "done" or handover_done
+            )
             if finished and unsigned:
                 stage, state, state_plain = (
                     "signoff",
@@ -819,14 +821,23 @@ def _export_single_repo(
                 )
             elif finished:
                 stage, state, state_plain = "done", "handover done", "Done"
-            elif total_cnt > 0 and done_cnt == total_cnt and evals_status in ("pending", "failed"):
+            elif (
+                total_cnt > 0
+                and done_cnt == total_cnt
+                and evals_status in ("pending", "failed")
+            ):
                 stage, state = "verify", f"tasks all done, evals {evals_status}"
-                state_plain = "Built, evals failing" if evals_status == "failed" else "Built, evals pending"
+                state_plain = (
+                    "Built, evals failing"
+                    if evals_status == "failed"
+                    else "Built, evals pending"
+                )
             elif total_cnt > 0 and done_cnt == total_cnt:
                 # The handover is missing, or started but not finished.
                 stage, state, state_plain = (
                     "handover",
-                    "tasks all done, handover " + ("unfinished" if has_handover else "missing"),
+                    "tasks all done, handover "
+                    + ("unfinished" if has_handover else "missing"),
                     "Built, being handed over",
                 )
             elif total_cnt > 0 and (

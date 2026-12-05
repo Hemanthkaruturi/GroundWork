@@ -211,6 +211,123 @@ class Verify(Base):
         )
 
 
+class OtherLanguages(Base):
+    """A second language is counted, mapped and given a default (Rust) or a clear "no default"."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.root / "repo"
+        git_init(self.repo)
+        write(self.repo, "web/a.ts", "export const x = 1\n")
+        write(self.repo, "crates/app/Cargo.toml", '[package]\nname = "app"\n')
+        write(self.repo, "crates/app/src/main.rs", "fn main() {}\n")
+        write(self.repo, "java/src/A.java", "class A {}\n")
+        ca(self.repo, "init")
+
+    def test_rust_gets_defaults_and_java_is_named(self):
+        r = ca(self.repo, "quality", "init")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("rustup component add rustfmt clippy", r.stdout)
+        self.assertIn("No GroundWork default for: java (1 files)", r.stdout)
+        show = ca(self.repo, "quality").stdout
+        self.assertIn("rust", show)
+        self.assertIn("cargo test --manifest-path crates/app/Cargo.toml", show)
+        self.assertIn(
+            "cargo clippy --manifest-path crates/app/Cargo.toml --all-targets", show
+        )
+
+    def test_codemap_lists_every_language_and_its_folders(self):
+        r = ca(self.repo, "codemap")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = (self.repo / "CODEMAP.md").read_text(encoding="utf-8")
+        self.assertIn("Rust (1 files)", text)
+        self.assertIn("Java (1 files)", text)
+        self.assertIn("`crates/app/src`", text)
+        self.assertIn("`java/src`", text)
+
+    def test_a_repo_with_only_rust_has_code(self):
+        repo = self.root / "rs"
+        git_init(repo)
+        write(repo, "Cargo.toml", '[package]\nname = "x"\n')
+        write(repo, "src/lib.rs", "pub fn f() {}\n")
+        ca(repo, "init")
+        self.assertIn("ask the user whether to adopt", ca(repo, "quality").stdout)
+        self.assertIn("test    cargo test", ca(repo, "quality").stdout)
+
+
+class BrowserTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.root / "repo"
+        git_init(self.repo)
+        write(self.repo, "web/a.ts", "export const x = 1\n")
+        ca(self.repo, "init")
+
+    def test_playwright_config_gives_an_e2e_default(self):
+        write(self.repo, "playwright.config.ts", "export default {}\n")
+        ca(self.repo, "quality", "init")
+        self.assertIn("e2e     npx playwright test", ca(self.repo, "quality").stdout)
+
+    def test_an_e2e_script_wins_and_is_kept(self):
+        write(self.repo, "cypress.config.js", "module.exports = {}\n")
+        write(
+            self.repo,
+            "package.json",
+            json.dumps({"scripts": {"test": "vitest", "test:e2e": "cypress run"}}),
+        )
+        r = ca(self.repo, "quality", "keep")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(
+            json.loads(
+                (self.repo / ".groundwork" / "config.json").read_text(encoding="utf-8")
+            )["quality"]["commands"]["e2e"],
+            ["npm run test:e2e"],
+        )
+
+    def test_verify_runs_the_e2e_step(self):
+        ca(self.repo, "quality", "keep")
+        ca(
+            self.repo,
+            "quality",
+            "set",
+            f'lint={PY} -c "print(1)"',
+            f'test={PY} -c "print(1)"',
+            f'e2e={PY} -c "print(1)"',
+        )
+        v = ca(self.repo, "verify", "--step", "e2e")
+        self.assertEqual(v.returncode, 0, v.stderr)
+        self.assertIn("PASS  e2e", v.stdout)
+
+
+class DryRun(Base):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.root / "repo"
+        git_init(self.repo)
+        write(self.repo, "app/a.py", "x = 1\n")
+        ca(self.repo, "init")
+        self.config = self.repo / ".groundwork" / "config.json"
+
+    def test_init_keep_and_set_write_nothing(self):
+        before = self.config.read_text(encoding="utf-8")
+        names = sorted(p.name for p in self.repo.iterdir())
+        r = ca(self.repo, "quality", "init", "--create", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Dry run, nothing written", r.stdout)
+        self.assertIn("Would create: ruff.toml", r.stdout)
+        r = ca(self.repo, "quality", "keep", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Dry run, nothing written", r.stdout)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), before)
+        self.assertEqual(sorted(p.name for p in self.repo.iterdir()), names)
+        ca(self.repo, "quality", "keep")
+        before = self.config.read_text(encoding="utf-8")
+        r = ca(self.repo, "quality", "set", "test=pytest -q", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Would record commands: test: pytest -q", r.stdout)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), before)
+
+
 class FileSize(Base):
     def test_long_files_warn_only_on_the_standard_toolchain(self):
         repo = self.root / "repo"

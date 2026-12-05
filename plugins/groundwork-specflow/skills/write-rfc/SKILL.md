@@ -33,13 +33,20 @@ that the people it touches can sign it. It is the input to the spec.
 5. Check it against CONSTITUTION.md and fill the constitution check in §7. If it conflicts, say so in the RFC.
 6. Anything still unknown stays an unresolved marker in §10 — never guess. Approval is blocked while any remain.
 7. Add a row to `DECISIONS/README.md` (state: draft).
-8. Tell the user the file path, summarise it in five lines, and ask them to review it and run
-   `/groundwork-specflow:approve RFC-000N`. **Stop.** Do not start the spec until it is approved.
+7b. **Finish the draft before anyone sees it.** A reviewer who opens a half-filled file stops reading.
+   - Every section §1–§9 holds the interview's answers. No `[TODO]` is left anywhere; an answer nobody has
+     given yet is a `[NEEDS CLARIFICATION: …]` marker listed in §10, never an empty or template line.
+   - Delete every template guidance comment (`<!-- … -->`): they are instructions to you, not part of the decision.
+   - Run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" check` and fix every error, and every warning that
+     names this file: GW025 (unresolved markers outside §10) and GW132 (template comments left). Repeat until none is left.
+   - Read the file once from top to bottom as the reviewer will. If anything still reads as unfinished, fill it now
+     rather than waiting to be asked.
+8. Only then tell the user the file path, summarise it in five lines, and ask them to review it and run
+   `/groundwork-specflow:approve RFC-000N`. If §10 has open questions, say so: approval waits for their answers.
+   **Stop.** Do not start the spec until it is approved.
 
 If the user requests changes, edit the RFC; the earlier approval (if any) goes stale automatically and
-must be given again.
-
-Finally run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" check` and fix every error it reports for this document before asking the user to review.
+must be given again. Run step 7b again before asking them to look.
 
 ## Write for the reader
 Replies and documents are short, plain and decision-first: answer/decision in the first line, about 150 words, short sentences, everyday words, no bare IDs or jargon (say what they mean), no re-telling of steps. See the **plain-writing** skill.

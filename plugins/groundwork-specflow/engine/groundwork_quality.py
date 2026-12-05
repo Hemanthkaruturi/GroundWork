@@ -5,7 +5,7 @@ A repo records one decision in `.groundwork/config.json` → `"quality"`:
   {"mode": "standard", "commands": {...}, "fix": {...}}   GroundWork's default tools and shipped configs
   {"mode": "keep",     "commands": {...}}                 the repo's own tools, recorded as they are
 
-`commands` maps each step (format, lint, types, test) to a list of shell commands that pass or fail;
+`commands` maps each step (format, lint, types, test, e2e for browser tests) to a list of shell commands that pass or fail;
 `fix` maps steps to commands that repair what they can (`verify --fix`). `groundwork.py verify` runs them.
 The plugin runs these commands only when someone invokes `verify`; hooks never execute project tools.
 
@@ -20,6 +20,7 @@ Checks (warnings; GW120 is an error):
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -31,7 +32,7 @@ from pathlib import Path, PurePosixPath
 import groundwork_core as C
 import groundwork_layout as L
 
-STEPS = ["format", "lint", "types", "test"]
+STEPS = ["format", "lint", "types", "test", "e2e"]
 REQUIRED_STEPS = ["lint", "test"]
 MODES = {"standard", "keep"}
 MAX_FILE_LINES = 400
@@ -82,7 +83,37 @@ TOOLCHAIN = {
         "writes": {".golangci.yml": "golangci.yml"},
         "install": "install golangci-lint v2 (https://golangci-lint.run/welcome/install/)",
     },
+    # rustfmt and clippy work without a config file, so there is nothing to write.
+    "rust": {
+        "configs": [],
+        "types_configs": [],
+        "writes": {},
+        "install": "rustup component add rustfmt clippy",
+    },
 }
+# Browser (end-to-end) test runners: the config file that shows one is set up, and the command that runs it.
+E2E_RUNNERS = [
+    (
+        (
+            "playwright.config.ts",
+            "playwright.config.js",
+            "playwright.config.mjs",
+            "playwright.config.cjs",
+        ),
+        "npx playwright test",
+    ),
+    (
+        (
+            "cypress.config.ts",
+            "cypress.config.js",
+            "cypress.config.mjs",
+            "cypress.config.cjs",
+            "cypress.json",
+        ),
+        "npx cypress run",
+    ),
+]
+E2E_SCRIPTS = ["test:e2e", "e2e", "test:browser"]
 PRETTIER_CONFIGS = [
     ".prettierrc",
     ".prettierrc.json",
@@ -196,10 +227,15 @@ def load(repo: Path, cfg: dict | None = None) -> Quality | None:
 
 
 def languages(repo: Path) -> dict[str, int]:
+    """Code files per language, every language present. Keys are lower case: python, javascript, go, rust
+    (which have defaults, see TOOLCHAIN) and others such as java or c/c++ (which do not, see no_default)."""
     counts: Counter = Counter()
     ts = False
-    for rel in L.code_files(repo, L.Layout("keep"), limit=3000):
+    for rel in L.code_files(repo, L.whole_repo(repo), limit=3000, all_langs=True):
         lg = L.lang(rel)
+        if lg is None:
+            counts[(L.other_lang(rel) or "other").lower()] += 1
+            continue
         counts[{"py": "python", "go": "go"}.get(lg, "javascript")] += 1
         ts = ts or PurePosixPath(rel).suffix in (".ts", ".tsx", ".mts", ".cts")
     if (repo / "pyproject.toml").is_file() and not counts["python"]:
@@ -208,6 +244,54 @@ def languages(repo: Path) -> dict[str, int]:
     if ts:
         out["typescript"] = 1
     return out
+
+
+def no_default(langs: dict[str, int]) -> dict[str, int]:
+    """Languages present that GroundWork has no standard tools for: their commands are recorded with `quality set`."""
+    return {k: n for k, n in langs.items() if k not in TOOLCHAIN and k != "typescript"}
+
+
+def no_default_line(langs: dict[str, int]) -> str:
+    rest = no_default(langs)
+    if not rest:
+        return ""
+    return (
+        "No GroundWork default for: "
+        + ", ".join(f"{k} ({n} files)" for k, n in rest.items())
+        + ". Ask the user how that code is formatted, linted and tested, then record it. A recorded step"
+        + ' replaces its defaults, so repeat the step for each command it keeps: groundwork.py quality set test="<command>" test="<command>"'
+    )
+
+
+def cargo_manifest(repo: Path) -> str | None:
+    """The Cargo.toml nearest the root (a workspace's own manifest first), relative to the repo, or None."""
+    if (repo / "Cargo.toml").is_file():
+        return "Cargo.toml"
+    found = []
+    for d, dirs, files in os.walk(repo):
+        rel = Path(d).relative_to(repo)
+        dirs[:] = sorted(
+            x
+            for x in dirs
+            if not x.startswith(".") and x not in C.SKIP_DIRS and x != "target"
+        )
+        if len(rel.parts) >= 3:
+            dirs[:] = []
+        if "Cargo.toml" in files:
+            found.append((len(rel.parts), (rel / "Cargo.toml").as_posix()))
+    return min(found)[1] if found else None
+
+
+def e2e_command(repo: Path) -> str | None:
+    """The browser-test command the repo shows: its own npm script first, else the runner its config names."""
+    scripts = _scripts(repo)
+    hit = next((n for n in E2E_SCRIPTS if n in scripts), None)
+    if hit:
+        return f"npm run {hit}"
+    for names, cmd in E2E_RUNNERS:
+        if any((repo / n).is_file() for n in names):
+            return cmd
+    return None
 
 
 def _has(repo: Path, spec: str) -> bool:
@@ -266,6 +350,17 @@ def standard_commands(
         cmds["test"].append("go test ./...")
         fix["format"].append("golangci-lint fmt")
         fix["lint"].append("golangci-lint run --fix")
+    manifest = cargo_manifest(repo) if "rust" in langs else None
+    if manifest:
+        mp = "" if manifest == "Cargo.toml" else f" --manifest-path {manifest}"
+        cmds["format"].append(f"cargo fmt{mp} --check")
+        cmds["lint"].append(f"cargo clippy{mp} --all-targets -- -D warnings")
+        cmds["test"].append(f"cargo test{mp}")
+        fix["format"].append(f"cargo fmt{mp}")
+        fix["lint"].append(f"cargo clippy{mp} --fix --allow-dirty --allow-staged")
+    e2e = e2e_command(repo)
+    if e2e:
+        cmds["e2e"].append(e2e)
     return {k: v for k, v in cmds.items() if v}, {k: v for k, v in fix.items() if v}
 
 
@@ -378,11 +473,30 @@ def detect_existing(repo: Path) -> dict[str, list[str]]:
             found["lint"].append("golangci-lint run")
         found["types"] = found["types"] or ["go vet ./..."]
         found["test"] = found["test"] or ["go test ./..."]
+    manifest = cargo_manifest(repo) if "rust" in langs else None
+    if manifest:
+        mp = "" if manifest == "Cargo.toml" else f" --manifest-path {manifest}"
+        here = Path(manifest).parent
+        if not found["format"] and any(
+            (repo / here / n).is_file() for n in ("rustfmt.toml", ".rustfmt.toml")
+        ):
+            found["format"].append(f"cargo fmt{mp} --check")
+        if not found["lint"] and any(
+            (repo / here / n).is_file() for n in ("clippy.toml", ".clippy.toml")
+        ):
+            found["lint"].append(f"cargo clippy{mp} --all-targets -- -D warnings")
+        found["test"] = found["test"] or [f"cargo test{mp}"]
+    e2e = e2e_command(repo)
+    if e2e:
+        found["e2e"].append(e2e)
     return {k: v for k, v in found.items() if v}
 
 
-def write_configs(repo: Path, langs: dict[str, int]) -> list[str]:
-    """Write GroundWork's shipped tool configs for each language that has none. Never overwrites."""
+def write_configs(
+    repo: Path, langs: dict[str, int], dry_run: bool = False
+) -> list[str]:
+    """Write GroundWork's shipped tool configs for each language that has none. Never overwrites.
+    With `dry_run`, only list what would be written."""
     made = []
     for lang in ("python", "javascript", "go"):
         if lang not in langs:
@@ -404,12 +518,16 @@ def write_configs(repo: Path, langs: dict[str, int]) -> list[str]:
             if dest == "eslint.config.mjs" and uses_next(repo):
                 src = "eslint.next.mjs"
             if not (repo / dest).exists():
-                shutil.copyfile(QDIR / src, repo / dest)
+                if not dry_run:
+                    shutil.copyfile(QDIR / src, repo / dest)
                 made.append(dest)
-    if "javascript" in langs and ensure_prettier_ignore(repo):
+    if "javascript" in langs and (
+        not prettier_ignores_docs(repo) if dry_run else ensure_prettier_ignore(repo)
+    ):
         made.append(".prettierignore")
     if not (repo / ".editorconfig").exists():
-        shutil.copyfile(QDIR / "editorconfig", repo / ".editorconfig")
+        if not dry_run:
+            shutil.copyfile(QDIR / "editorconfig", repo / ".editorconfig")
         made.append(".editorconfig")
     return made
 
@@ -507,7 +625,7 @@ def assess(repo: Path, cfg: dict | None = None) -> list[Finding]:
                     )
                 )
     if q.mode == "standard":
-        for rel in L.code_files(repo, L.Layout("keep")):
+        for rel in L.code_files(repo, L.whole_repo(repo)):
             if L.is_test(rel):
                 continue
             try:

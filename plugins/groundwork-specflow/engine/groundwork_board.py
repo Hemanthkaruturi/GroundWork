@@ -186,11 +186,9 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
             )
             name = f"{rc.repo.name}/{fdir.name}" if prefix else fdir.name
             # An RFC that amends a built feature is carried by that spec's `## Changes` entry, not a new spec.
-            changes = re.search(
-                r"^## Changes\b(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL
-            )
+            changes = C.changes_section(body)
             amending = (
-                set(re.findall(r"(?:\bworkspace/)?\bRFC-\d{4}\b", changes.group(1)))
+                set(re.findall(r"(?:\bworkspace/)?\bRFC-\d{4}\b", changes))
                 if changes
                 else set()
             )
@@ -337,7 +335,11 @@ def collect(ctx: C.Ctx, include_done: bool = False) -> list[Work]:
             if bad:
                 phase, state = bad.key, bad.detail
                 nxt = C.INSTRUCTIONS.get(bad.key, "")
-            elif total and done == total and C.evals_status(fdir) in ("pending", "failed"):
+            elif (
+                total
+                and done == total
+                and C.evals_status(fdir) in ("pending", "failed")
+            ):
                 evals = C.evals_status(fdir)
                 phase, state = "verify", f"built — evals {evals} ({done}/{total})"
                 nxt = C.EVALS_HOW.format(evals="evals.md")

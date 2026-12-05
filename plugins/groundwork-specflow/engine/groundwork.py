@@ -1179,8 +1179,20 @@ def cmd_layout(a) -> None:
             f"This repo already recorded its layout decision (mode: {current.mode}). "
             "Change it only if the user asked to: add --force."
         )
+    dry = getattr(a, "dry_run", False)
+    # Build output stays excluded whichever layout the repo switches to.
+    kept_generated = (
+        {"generated": L._paths(raw.get("generated"))}
+        if raw and L._paths(raw.get("generated"))
+        else {}
+    )
     if a.action == "keep":
-        L.write(repo, {"mode": "keep", **decided})
+        if dry:
+            print(
+                "Dry run, nothing written. Would record: this repo keeps its own structure; nothing is moved."
+            )
+            return
+        L.write(repo, {"mode": "keep", **kept_generated, **decided})
         print(
             "Recorded: this repo keeps its own structure. New code follows the existing patterns; nothing is moved."
         )
@@ -1198,11 +1210,31 @@ def cmd_layout(a) -> None:
             "mode": "standard",
             "profile": a.profile,
             "root": a.root or L.guess_root(repo),
+            **kept_generated,
             **decided,
         }
         lay = L.load(repo, {"layout": layout})
         if lay.problems:
             raise SystemExit("; ".join(lay.problems))
+        left = _left_behind(repo, current, layout)
+        if dry:
+            print(
+                f"Dry run, nothing written. Would record: standard layout, {a.profile} profile, root {layout['root']}."
+                + (
+                    " Would create: "
+                    + ", ".join(
+                        lay.folders[x][0] + "/"
+                        for x in lay.layers
+                        if not (repo / lay.folders[x][0]).exists()
+                    )
+                    + "."
+                    if a.create
+                    else ""
+                )
+            )
+            for line in left:
+                print(line)
+            return
         L.write(repo, layout)
         made = L.create_folders(repo, lay) if a.create else []
         if a.create and a.profile != "library" and S.example_names(repo)[0] is None:
@@ -1219,13 +1251,21 @@ def cmd_layout(a) -> None:
                 else " Folders are not created (add --create); map existing ones with: groundwork.py layout map role=path."
             )
         )
+        for line in left:
+            print(line)
         print("\n" + L.render(repo))
         print(f"\nCode map updated: {M.write(repo).name}")
         return
-    # map: add role=path mappings, legacy and wiring paths to a standard layout
-    if current is None or current.mode != "standard":
+    # map: add role=path mappings, legacy, wiring and generated paths
+    if current is None:
         raise SystemExit(
-            "`layout map` needs a standard layout: run `groundwork.py layout init --profile ...` first."
+            "`layout map` needs a layout decision: run `groundwork.py layout init --profile ...` "
+            "or `groundwork.py layout keep` first."
+        )
+    if current.mode != "standard" and (a.assign or a.legacy or a.wiring):
+        raise SystemExit(
+            "This repo keeps its own structure, so it has no folder roles to map. "
+            "Only build output can be recorded here: groundwork.py layout map --generated <path>."
         )
     layout = dict(raw)
     folders = {k: L._paths(v) for k, v in (layout.get("folders") or {}).items()}
@@ -1238,7 +1278,11 @@ def cmd_layout(a) -> None:
             folders[role].append(L._rel(path))
     if folders:
         layout["folders"] = folders
-    for key, extra in (("legacy", a.legacy), ("wiring", a.wiring)):
+    for key, extra in (
+        ("legacy", a.legacy),
+        ("wiring", a.wiring),
+        ("generated", getattr(a, "generated", [])),
+    ):
         if extra:
             layout[key] = sorted(
                 set(L._paths(layout.get(key))) | {L._rel(x) for x in extra}
@@ -1246,9 +1290,58 @@ def cmd_layout(a) -> None:
     lay = L.load(repo, {"layout": layout})
     if lay.problems:
         raise SystemExit("; ".join(lay.problems))
+    if dry:
+        print("Dry run, nothing written. The layout would become:")
+        print(L.as_json(lay))
+        return
     L.write(repo, layout)
     print(L.render(repo))
     print(f"\nCode map updated: {M.write(repo).name}")
+
+
+def _left_behind(repo: Path, current, layout: dict) -> list[str]:
+    """Lines warning that a layout switch leaves existing code outside every role folder. Nothing is moved."""
+    if current is None:
+        return []
+    new = L.load(repo, {"layout": layout})
+    old_root = (
+        current.root if current.mode == "standard" and not current.problems else None
+    )
+    counts: dict[str, int] = {}
+    for rel in L.code_files(repo, L.whole_repo(repo)):
+        if (
+            L.is_test(rel)
+            or L.is_legacy(new, rel)
+            or L.is_wiring(new, rel)
+            or L.layer_of(new, rel)
+        ):
+            continue
+        if old_root and old_root != "." and L._under(rel, old_root):
+            key = old_root
+        elif L._under(rel, new.root) and new.root != ".":
+            key = L._rel(f"{new.root}/{rel[len(new.root) + 1 :].split('/')[0]}")
+        else:
+            key = rel.split("/")[0] if "/" in rel else rel
+        counts[key] = counts.get(key, 0) + 1
+    out = [f"{k}/ ({n} code files)" for k, n in sorted(counts.items())]
+    was = (
+        f"root {current.root}, {current.profile} profile"
+        if current.mode == "standard" and not current.problems
+        else f"layout mode {current.mode}"
+    )
+    lines = []
+    if current.mode == "standard" and current.root != L._rel(layout["root"]):
+        lines.append(
+            f"WARNING: the code root changes from {current.root} to {L._rel(layout['root'])} (was {was}). "
+            "This only changes where new code goes: no file is moved."
+        )
+    if out:
+        lines.append(
+            "WARNING: this existing code would sit in no role folder of the new layout (nothing is moved; "
+            "check reports it as GW104 until it is mapped, marked legacy or moved as planned work):"
+        )
+        lines += ["  " + x for x in out]
+    return lines
 
 
 def cmd_codemap(a) -> None:
@@ -1323,6 +1416,19 @@ def cmd_quality(a) -> None:
                 + (" · ".join(cmds.get(s, [])) or "—")
                 + (f"   (fix: {' · '.join(fix[s])})" if fix.get(s) else "")
             )
+        if current.mode == "standard" and Q.no_default_line(langs):
+            print(Q.no_default_line(langs))
+        return
+    dry = getattr(a, "dry_run", False)
+    if dry and a.action == "ignore":
+        print(
+            "Dry run, nothing written. "
+            + (
+                ".prettierignore already excludes GroundWork's documents."
+                if Q.prettier_ignores_docs(repo)
+                else "Would add GroundWork's documents to .prettierignore."
+            )
+        )
         return
     if a.action == "ignore":
         print(
@@ -1349,6 +1455,30 @@ def cmd_quality(a) -> None:
             f"This repo already recorded its quality decision (mode: {current.mode}). "
             "Change it only if the user asked to: add --force."
         )
+    if dry and a.action == "init":
+        made = Q.write_configs(repo, langs, dry_run=True) if a.create else []
+        cmds, _ = Q.standard_commands(repo, langs)
+        print(
+            "Dry run, nothing written. Would record: GroundWork standard toolchain."
+            + (f" Would create: {', '.join(made)}." if made else "")
+        )
+        for s in Q.STEPS:
+            if cmds.get(s):
+                print(f"  {s:<7} {' · '.join(cmds[s])}")
+        if Q.no_default_line(langs):
+            print(Q.no_default_line(langs))
+        return
+    if dry and a.action == "keep":
+        found = Q.detect_existing(repo)
+        print(
+            "Dry run, nothing written. Would record: this repo keeps its own tools, with commands: "
+            + (
+                "; ".join(f"{s}: {' · '.join(c)}" for s, c in found.items())
+                or "none found"
+            )
+            + "."
+        )
+        return
     if a.action == "init":
         if not topping_up or a.force:
             C.write_config(repo, quality={"mode": "standard", **decided})
@@ -1371,11 +1501,13 @@ def cmd_quality(a) -> None:
         )
         installs = [
             Q.install_line(repo, x)
-            for x in ("python", "javascript", "go")
+            for x in ("python", "javascript", "go", "rust")
             if x in langs
         ]
         if installs:
             print("Install the tools: " + " ; ".join(installs))
+        if Q.no_default_line(langs):
+            print(Q.no_default_line(langs))
         if agents:
             print(
                 "AGENTS.md: Code quality section written (commands and coding rules for every agent)."
@@ -1421,6 +1553,15 @@ def cmd_quality(a) -> None:
         if cmd.strip():
             table[step].append(cmd.strip())
     entry[key] = {k: v for k, v in table.items() if v}
+    if dry:
+        print(
+            f"Dry run, nothing written. Would record {key}: "
+            + (
+                "; ".join(f"{s}: {' · '.join(c)}" for s, c in entry[key].items())
+                or "none"
+            )
+        )
+        return
     C.write_config(repo, quality=entry)
     Q.ensure_agents_section(repo, Q.load(repo))
     a.action = "show"
@@ -2355,10 +2496,15 @@ def main() -> None:
         action="store_true",
         help="set: record fix commands instead of check commands",
     )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print what init, keep, set or ignore would record or write; write nothing",
+    )
     p.set_defaults(fn=cmd_quality)
     p = sub.add_parser(
         "verify",
-        help="run the repo's format, lint, type and test commands; exit 1 if any fails",
+        help="run the repo's format, lint, type, test and browser-test commands; exit 1 if any fails",
     )
     p.add_argument(
         "--fix",
@@ -2393,6 +2539,17 @@ def main() -> None:
     p.add_argument("--force", action="store_true")
     p.add_argument("--legacy", action="append", default=[])
     p.add_argument("--wiring", action="append", default=[])
+    p.add_argument(
+        "--generated",
+        action="append",
+        default=[],
+        help="map: a folder or file a build tool writes; no check reads it",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show what init, keep or map would record and leave behind; write nothing",
+    )
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_layout)
     p = sub.add_parser("doctor", help="how far is this project from the standard?")

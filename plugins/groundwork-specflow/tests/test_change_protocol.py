@@ -61,6 +61,48 @@ class ChangeProtocol(CheckBase):
         )
         self.assertEqual(ca(self.api, "approve", str(p), "--as", "lead").returncode, 0)
 
+    def test_a_numbered_or_differently_written_changes_section_counts(self):
+        # #17: the dated line was written, but under a heading the engine did not read.
+        p = self.fdir / "spec.md"
+        p.write_text(
+            p.read_text(encoding="utf-8").rstrip()
+            + "\n\n## 10. Changes\n\n1. 2026-12-04: FR-1 now rounds to the cent (user chose this)\n",
+            encoding="utf-8",
+        )
+        r = ca(self.api, "approve", str(p), "--as", "lead")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_refusal_says_what_it_counted_and_what_changed(self):
+        p = self.amend_spec(text="\n- **FR-9**: a new rule nobody logged\n")
+        r = ca(self.api, "approve", str(p), "--as", "lead")
+        self.assertNotEqual(r.returncode, 0)
+        out = r.stderr + r.stdout
+        self.assertIn("It has no Changes section", out)
+        self.assertIn("changed since the approved version (kept at approval)", out)
+        self.assertIn("FR-9", out)
+
+    def test_changes_entries_are_counted_however_they_are_written(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine"))
+        import groundwork_core as C
+
+        for text, n in (
+            ("## Changes\n- 2026-01-01: a\n- 2026-01-02: b\n", 2),
+            ("## 10. Changes\n1. 2026-01-01: a\n", 1),
+            ("### Changelog\n| Date | What |\n| --- | --- |\n| 2026-01-01 | a |\n", 1),
+            ("## Changes\n### 2026-01-01\nFR-1 changed.\n## Next\n- x\n", 1),
+            ("## Changes\n_None yet._\n<!-- - 2026-01-01: example -->\n", 0),
+            ("## Changes\n- 2026-01-01: a\n## 2. Other\n- not a change\n", 1),
+            ("No section here.\n- 2026-01-01: a\n", 0),
+            # a subsection that merely starts with the word is not the Changes section
+            ("### Changes to the API\n- new field\n## Changes\n- 2026-01-01: a\n", 1),
+        ):
+            self.assertEqual(C.changes_count(text), n, text)
+        noted = C.append_change_note(
+            "## Requirements\n### Changes to the API\n- x\n\n## Changes\n\n- 2026-01-01: a\n",
+            "b",
+        )
+        self.assertLess(noted.index("## Changes\n"), noted.index(": b"))
+
     def test_after_the_spec_changes_downstream_must_be_reverified_before_code(self):
         self.assertFalse(denied(self.api, self.code())[0])
         p = self.amend_spec("FR-1 reworded (found while planning)")

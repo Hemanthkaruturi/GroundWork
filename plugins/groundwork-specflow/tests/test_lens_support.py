@@ -350,7 +350,7 @@ class BoardGitDatesAndExport(CheckBase):
             ).stdout
         )
         self.assertEqual(snap["schema_version"], "1.0")
-        self.assertEqual(snap["engine_version"], "0.1.32")
+        self.assertEqual(snap["engine_version"], "0.1.33")
         self.assertEqual(snap["kind"], "workspace")
         self.assertIn("api", snap["repos"])
         self.assertIn("api", snap["sub_repo_groundwork"])
@@ -384,7 +384,6 @@ class BoardGitDatesAndExport(CheckBase):
         leg = next(i for i in snap["items"] if i["id"] == "api/002-legacy-auth")
         self.assertTrue(leg["legacy"])
         self.assertEqual(leg["state_plain"], "Being documented")
-
 
     def _feature(self):
         snap = json.loads(ca(self.api, "export", "--json").stdout)
@@ -460,22 +459,35 @@ class NextActionsAndContracts(CheckBase):
         self.assertIn("GW038", check(self.api)[1])
 
     def test_built_feature_waits_for_its_evals(self):
-        (self.fdir / "tasks.md").write_text("- [x] **T001** — Build it\n", encoding="utf-8")
+        (self.fdir / "tasks.md").write_text(
+            "- [x] **T001** — Build it\n", encoding="utf-8"
+        )
         feat = self.snapshot()["api/001-widgets"]
-        self.assertEqual((feat["stage"], feat["state_plain"]), ("verify", "Built, evals pending"))
+        self.assertEqual(
+            (feat["stage"], feat["state_plain"]), ("verify", "Built, evals pending")
+        )
         self.assertEqual(
             feat["next_action"],
             "Run the evals in specs/001-widgets/evals.md, then set its status to passed.",
         )
         self.set_evals_status("failed")
-        self.assertEqual(self.snapshot()["api/001-widgets"]["state_plain"], "Built, evals failing")
+        self.assertEqual(
+            self.snapshot()["api/001-widgets"]["state_plain"], "Built, evals failing"
+        )
 
     def test_unfinished_handover_is_not_still_being_built(self):
-        (self.fdir / "tasks.md").write_text("- [x] **T001** — Build it\n", encoding="utf-8")
+        (self.fdir / "tasks.md").write_text(
+            "- [x] **T001** — Build it\n", encoding="utf-8"
+        )
         self.set_evals_status("passed")
-        (self.fdir / "handover.md").write_text("# Handover\n\n[TODO]\n", encoding="utf-8")
+        (self.fdir / "handover.md").write_text(
+            "# Handover\n\n[TODO]\n", encoding="utf-8"
+        )
         feat = self.snapshot()["api/001-widgets"]
-        self.assertEqual((feat["stage"], feat["state_plain"]), ("handover", "Built, being handed over"))
+        self.assertEqual(
+            (feat["stage"], feat["state_plain"]),
+            ("handover", "Built, being handed over"),
+        )
 
     def test_unsigned_contract_is_exported_once_and_waits_for_sign_off(self):
         (self.ws / "CONTRACTS").mkdir(exist_ok=True)

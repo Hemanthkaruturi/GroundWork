@@ -41,7 +41,6 @@ class FeatureDone(CheckBase):
         )
         self.assertEqual(phase(self.api), "handover")
 
-
     def test_built_feature_runs_its_evals_before_the_handover(self):
         self.finish_tasks()
         self.assertEqual(phase(self.api), "verify")
@@ -286,15 +285,30 @@ class StaleShowsWhatChanged(CheckBase):
         out = ca(self.api, "status").stdout
         self.assertIn("EDITED AFTER APPROVAL", out)
         self.assertIn("specs/001-widgets/spec.md", out)
-        self.assertRegex(
-            out, r"changed since the approved version \(commit [0-9a-f]+\)"
-        )
+        self.assertIn("changed since the approved version (kept at approval)", out)
         self.assertIn("Functional requirements: +1 -1 line(s)", out)
         self.assertIn("+ - **FR-1**: the list MUST show archived widgets too", out)
         self.assertIn("- " + old.strip()[:60], out)
         self.assertIn("`groundwork.py status` shows what changed", out)
 
-    def test_an_uncommitted_approval_is_not_guessed(self):
+    def test_an_uncommitted_approval_still_shows_the_change(self):
+        # #17: the approved text is kept at approval, so no commit of it is needed.
+        self.edit()
+        out = ca(self.api, "status").stdout
+        self.assertIn("changed since the approved version (kept at approval)", out)
+        self.assertIn("+ - **FR-1**: the list MUST show archived widgets too", out)
+
+    def test_an_older_approval_falls_back_to_git_history(self):
+        (self.api / ".groundwork" / "approved-text.json").unlink()
+        self.commit()
+        self.edit()
+        out = ca(self.api, "status").stdout
+        self.assertRegex(
+            out, r"changed since the approved version \(commit [0-9a-f]+\)"
+        )
+
+    def test_an_older_uncommitted_approval_is_not_guessed(self):
+        (self.api / ".groundwork" / "approved-text.json").unlink()
         self.edit()
         out = ca(self.api, "status").stdout
         self.assertIn("never committed", out)

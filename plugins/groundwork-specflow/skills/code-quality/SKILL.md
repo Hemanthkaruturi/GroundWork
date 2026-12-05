@@ -27,6 +27,7 @@ Run `python3 "${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py" quality`. With no deci
   - Keep → `groundwork.py quality keep`. Show the user the commands it found, and correct any with `groundwork.py quality set test="…"`.
   - Adopt → `groundwork.py quality init --create`, install the tools, then run `groundwork.py verify --fix`. **Commit the reformat as its own change**, with no other edits, so reviews stay readable. Remaining lint findings are fixed as planned work.
 - Change a recorded decision only when the user asks (`--force`).
+- `quality init`, `keep`, `set` and `ignore` take `--dry-run`: they print what they would record or write, and write nothing. Use it to show the user the commands before asking.
 
 Both `init` and `keep` write the *Code quality* section of AGENTS.md. Agents without this plugin read that file too, so they follow the same commands and rules.
 
@@ -37,9 +38,14 @@ Both `init` and `keep` write the *Code quality* section of AGENTS.md. Agents wit
 | Python (via `uv`) | `ruff format` | `ruff check` (bugs, security, blind except, print, commented-out code) | `mypy` (strict) | `pytest` |
 | JS / TS | `prettier` | `eslint` + `typescript-eslint` strict (no `any`, no empty catch, `===`) | `tsc --noEmit` | `npm test`, or `vitest run` |
 | Go | `golangci-lint fmt` (gofmt, goimports) | `golangci-lint run` (errorlint, gosec, revive …) | `go vet` | `go test ./...` |
+| Rust (a `Cargo.toml`) | `cargo fmt --check` | `cargo clippy --all-targets -- -D warnings` | (the compiler) | `cargo test` |
+
+**Other languages** (Java, Kotlin, C/C++, C#, Ruby, PHP, Swift …) are counted and mapped, but GroundWork has no default for them: `quality` prints "No GroundWork default for: …". Ask the user how that code is formatted, linted and tested, and record it with `quality set`. A recorded step replaces its defaults, so give every command the step keeps: `quality set test="npm test" test="mvn test"`.
+
+**Browser tests** are the `e2e` step. The default follows the repo: its package.json `test:e2e` (or `e2e`) script, else `npx playwright test` when a Playwright config exists, else `npx cypress run` for Cypress. Anything else: `quality set e2e="…"`.
 
 ## verify — after every task
-`groundwork.py verify` runs format check, lint, types and tests, and prints PASS/FAIL with the end of each failure. `verify --fix` runs the formatter and lint autofix first; `--step test` runs one step.
+`groundwork.py verify` runs format check, lint, types, tests and browser tests, and prints PASS/FAIL with the end of each failure. `verify --fix` runs the formatter and lint autofix first; `--step test` runs one step.
 - A task is done only when verify passes. Report failures with their output, never "should pass".
 - **Never make it green by weakening it:** no new `# noqa`, `# type: ignore`, `eslint-disable`, `//nolint`, `@ts-ignore` or skipped test. The one exception is a rule that is genuinely wrong for that line: then the suppression carries the specific rule and the reason on the same line, and you tell the user.
 - Don't edit tool configs to silence findings. Changing a team rule is a decision for the user.

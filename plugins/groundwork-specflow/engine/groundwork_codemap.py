@@ -184,15 +184,19 @@ def facts(repo: Path) -> dict:
     lay = L.load(repo)
     standard = lay is not None and lay.mode == "standard" and not lay.problems
     files = L.code_files(
-        repo, L.Layout("keep")
-    )  # the whole repo: tests, scripts and legacy folders belong on the map too
+        repo, L.whole_repo(repo), all_langs=True
+    )  # the whole repo, every language: tests, scripts and legacy folders belong on the map too
     folders: dict[str, dict] = defaultdict(lambda: {"files": 0, "roles": set()})
     systems: dict[tuple[str, str], set[str]] = defaultdict(set)
     env, wiring, tests = set(), [], defaultdict(int)
     langs: dict[str, int] = defaultdict(int)
     for rel in sorted(set(files)):
         lg = L.lang(rel)
-        langs[{"py": "Python", "go": "Go"}.get(lg, "JavaScript/TypeScript")] += 1
+        langs[
+            L.other_lang(rel)
+            if lg is None
+            else {"py": "Python", "go": "Go"}.get(lg, "JavaScript/TypeScript")
+        ] += 1
         if L.is_test(rel):
             tests[_folder(rel)] += 1
             continue
@@ -217,6 +221,10 @@ def facts(repo: Path) -> dict:
             wiring.append(rel)
         if role:
             f["roles"].add(role)
+        if (
+            lg is None
+        ):  # a language whose imports the engine does not read: counted, not scanned
+            continue
         try:
             text = L._strip_comments(
                 (repo / rel).read_text(encoding="utf-8", errors="replace")[:300_000], lg

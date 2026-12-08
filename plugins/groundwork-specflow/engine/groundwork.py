@@ -975,7 +975,7 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-GITIGNORE = "active\nbypass.json\nbypass.log\ndiscovery.json\n"
+GITIGNORE = "active\nbypass.json\nbypass.log\ndiscovery.json\ncodemap-cache.json\n"
 
 
 def scaffold_at(ctx: C.Ctx, dry: bool = False) -> list[str]:
@@ -1030,11 +1030,14 @@ def scaffold_at(ctx: C.Ctx, dry: bool = False) -> list[str]:
         gi = base / ".groundwork" / ".gitignore"
         if not gi.exists():
             _write(gi, GITIGNORE)
-        elif "discovery.json" not in gi.read_text(encoding="utf-8"):
-            gi.write_text(
-                gi.read_text(encoding="utf-8").rstrip("\n") + "\ndiscovery.json\n",
-                encoding="utf-8",
-            )
+        else:  # add what a newer version ignores, keep the rest
+            have = gi.read_text(encoding="utf-8")
+            missing = [x for x in GITIGNORE.split() if x not in have.split()]
+            if missing:
+                gi.write_text(
+                    have.rstrip("\n") + "\n" + "\n".join(missing) + "\n",
+                    encoding="utf-8",
+                )
         if "standard" not in C.read_config(base):
             C.write_config(base, standard=C.STANDARD_VERSION)
     return made

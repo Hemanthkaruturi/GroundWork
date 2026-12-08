@@ -52,6 +52,7 @@ import groundwork_hooks as H
 import groundwork_host as G
 import groundwork_layout as L
 import groundwork_people as P
+import groundwork_pointers as PT
 import groundwork_quality as Q
 import groundwork_relations as R
 import groundwork_requests as RQ
@@ -387,6 +388,8 @@ def cmd_prompt_reminder(_a) -> None:
         if stale
         else ""
     )
+    if ctx.level in ("repo", "standalone") and ctx.repo is not None:
+        note += PT.note(ctx.repo, str(inp.get("prompt") or ""))
     out(
         G.context(
             inp,

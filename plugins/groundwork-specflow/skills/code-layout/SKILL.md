@@ -98,6 +98,7 @@ Code reads secrets **only from environment variables**. Never write a key, token
 ## The code map — every repo, whatever the decision
 `CODEMAP.md` at the repo root is generated from the code (`groundwork.py codemap`; `init` creates it). It lists each code folder with its role and file count, the outside systems called and from where, where settings are read, the entry/wiring files and the tests.
 - **Read it before searching the code.** It tells you where the code you need lives.
+- Each prompt may come with **code map pointers**: the folders and files whose names or Holds lines match the request. Open those first. Write Holds lines in the words people use for the work ("invoices and refunds"), since that is what requests are matched against.
 - You write only the **Holds** column (one plain line per folder: what it holds) and **Notes** (conventions worth knowing). Both survive regeneration. Describe from what the code shows; ask the user only what the code can't tell.
 - After adding, moving or removing a folder, or calling a new outside system, run `groundwork.py codemap` and describe any new folder. `check` warns while the map is missing, undescribed or out of date.
 

@@ -578,20 +578,28 @@ def cmd_skill_notice(_a) -> None:
 
 
 def after_edit_lines(path: Path, session_cwd: str | None) -> list[str]:
-    """What the agent should know about a file it just changed: what depends on it."""
+    """What the agent should know about a file it just changed: the recorded decisions that govern it (the
+    repo's own ADRs, then the workspace's), and the files that import it."""
     ctx = C.detect(path.parent, session_cwd)
     if ctx.level not in ("repo", "standalone") or ctx.repo is None:
         return []
-    try:
-        rel = path.resolve().relative_to(ctx.repo.resolve()).as_posix()
-    except ValueError:
-        return []
-    line = DP.note(ctx.repo, rel)
-    return [line] if line else []
+    lines = []
+    for base in (ctx.repo, ctx.workspace):
+        if base is None:
+            continue
+        try:
+            rel = path.resolve().relative_to(base.resolve()).as_posix()
+        except ValueError:
+            continue
+        lines.append(AD.note(base, rel))
+    rel = path.resolve().relative_to(ctx.repo.resolve()).as_posix()
+    lines.append(DP.note(ctx.repo, rel))
+    return [x for x in lines if x]
 
 
 def cmd_after_edit(_a) -> None:
-    """After an edit: name the files that import the edited one. Adds context only; never blocks."""
+    """After an edit: the decisions that govern the edited file and the files that import it. Adds context only;
+    never blocks."""
     full = hook_input()
     paths, understood = G.edit_targets(full)
     if not understood:

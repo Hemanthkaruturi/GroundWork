@@ -208,3 +208,101 @@ def rationale_problems(meta: dict, text: str) -> list[str]:
     if kind == "documented" and not str(meta.get("source", "") or "").strip():
         bad.append("rationale is documented: name the document or commit in `source`")
     return bad
+
+
+# --- the code a decision governs -----------------------------------------------------------------------------
+
+GOVERNING = {
+    "accepted",
+    "recorded",
+}  # a proposed ADR is not settled; a superseded one no longer holds
+GLOB = re.compile(r"[*?]")
+
+
+def touches(meta: dict) -> list[str]:
+    """The `touches:` entries: paths, folders (ending in /) or globs, relative to the folder holding DECISIONS/."""
+    return [
+        str(x).strip().strip("`").removeprefix("./") for x in C.list_of(meta, "touches")
+    ]
+
+
+def _glob_rx(entry: str) -> re.Pattern:
+    """A path glob: `*` and `?` stay inside one folder, `**` crosses folders. A match also covers what is under it."""
+    out, i = "", 0
+    while i < len(entry):
+        if entry.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif entry[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif entry[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(entry[i]), i + 1
+    return re.compile(out + "(?:/.*)?")
+
+
+def covers(entry: str, rel: str) -> bool:
+    entry = entry.rstrip("/")
+    if GLOB.search(entry):
+        return bool(_glob_rx(entry).fullmatch(rel))
+    return rel == entry or rel.startswith(entry + "/")
+
+
+def unmatched(base: Path, meta: dict) -> list[str]:
+    """`touches:` entries that name nothing on disk: the code moved or was removed, and the ADR still points at it."""
+    gone = []
+    for e in touches(meta):
+        hit = any(base.glob(e.rstrip("/"))) if GLOB.search(e) else (base / e).exists()
+        if not hit:
+            gone.append(e)
+    return gone
+
+
+def _decision_line(text: str) -> str:
+    lines = [
+        ln
+        for ln in _content_lines(section(text, 2) or "")
+        if not C.PLACEHOLDER.search(ln)
+    ]
+    return lines[0] if lines else ""
+
+
+def covering(base: Path, rel: str) -> list[dict]:
+    """Accepted or recorded ADRs in `base`/DECISIONS whose `touches:` covers `rel` (relative to `base`)."""
+    d = base / "DECISIONS"
+    found = []
+    for p in sorted(d.glob("ADR-*.md")) if d.is_dir() else []:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        meta, _ = C.split_fm(text)
+        status = str(meta.get("status") or "").strip()
+        if status not in GOVERNING or not any(covers(e, rel) for e in touches(meta)):
+            continue
+        found.append(
+            {
+                "id": str(meta.get("id") or p.stem),
+                "title": str(meta.get("title") or ""),
+                "status": status,
+                "decision": _decision_line(text),
+                "path": p,
+            }
+        )
+    return found
+
+
+def note(base: Path, rel: str) -> str:
+    """One line for the agent after it edits `rel`: the recorded decisions that govern it. '' when none do."""
+    out = []
+    for a in covering(base, rel):
+        said = f" It says: {a['decision']}" if a["decision"] else ""
+        out.append(
+            f"`{rel}` is governed by {a['id']} ({a['status']}): {a['title']}.{said.rstrip('.')}."
+        )
+    if not out:
+        return ""
+    return " ".join(out) + (
+        " If this edit goes against that decision, stop and ask the user before going on: a recorded decision "
+        "changes only with their say, through a new RFC or an ADR that supersedes it. Read the ADR if unsure."
+    )

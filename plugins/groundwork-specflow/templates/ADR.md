@@ -11,6 +11,7 @@ recorded_by: {{author}}
 created: {{date}}
 supersedes: []
 related: []
+touches: []
 ---
 
 # {{id}} — {{title}}
@@ -23,7 +24,9 @@ related: []
 - RETROSPECTIVE (`origin: baseline`, status recorded): a choice found in an existing codebase. Say where the reason
   comes from, and nothing more than that: a commit subject or a folder name proves a topic, never the reason, who
   approved it, or when. `**Source:**` in §3 must be one of: documented in <path or commit> · retrospective explanation
-  by <person>, <date> · historical rationale unknown. -->
+  by <person>, <date> · historical rationale unknown.
+`touches:` lists the files or folders this decision governs (paths relative to the folder holding DECISIONS/; a folder
+ends with /; globs allowed). An agent that edits one is shown the decision and told to ask before going against it. -->
 
 ## 1. Context
 [TODO: the situation that forced a choice, as evidenced]

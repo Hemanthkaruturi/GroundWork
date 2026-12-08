@@ -11,10 +11,11 @@ GroundWork is a plugin for Claude Code (and Devin and Codex) that makes a coding
 
 ## What the hooks do
 
-All hooks run the explicit path `${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py` with one sub-command each (using `python3`, or `python` if `python3` isn't available) (`session-context`, `session-rules-1`, `session-rules-2`, `prompt-reminder`, `stop-brevity`, `alert-stop`, `gate`, `skill-notice`, `gate-bash`, `alert-question`).
+All hooks run the explicit path `${CLAUDE_PLUGIN_ROOT}/engine/groundwork.py` with one sub-command each (using `python3`, or `python` if `python3` isn't available) (`session-context`, `session-rules-1`, `session-rules-2`, `prompt-reminder`, `stop-brevity`, `alert-stop`, `gate`, `skill-notice`, `gate-bash`, `alert-question`, `after-edit`).
 
 - **`gate`** (before Write, Edit, MultiEdit and NotebookEdit) and **`gate-bash`** (before Bash) can only **deny** a tool call, with a plain-language reason, when the project's approved documents don't yet allow code changes. They never return "allow", so they can't approve anything or widen permissions. If nothing needs blocking they print nothing and Claude Code's normal permission flow applies.
 - **`skill-notice`** (before the Skill tool) only adds a short reminder to Claude's context. It doesn't approve or deny.
+- **`after-edit`** (after Write, Edit, MultiEdit and NotebookEdit) names the files that import the file Claude just changed, and the tests that do, so it checks them. It reads import statements only, adds context, and doesn't approve or deny.
 - **`session-context`** and **`prompt-reminder`** add context such as work in flight. `prompt-reminder` also names up to six folders and files from `CODEMAP.md` whose names or descriptions match the words of the request, so the agent opens them before searching. They don't change permissions.
 - **`session-rules-1`** and **`session-rules-2`** give the session rules in two halves. Claude Code caps each hook's context at 10,000 characters and shows the model only a 2,000-character preview of a longer one, so the rules and the project state are three separate hooks, each under the cap.
 - **`stop-brevity`** runs when Claude finishes a reply. Only in the optional strict brevity mode, if the reply is over the word limit, it asks Claude once to rewrite it shorter (the full original is saved under `.groundwork/replies/`). It doesn't touch permissions.

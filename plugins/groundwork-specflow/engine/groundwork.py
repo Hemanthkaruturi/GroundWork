@@ -43,6 +43,7 @@ import groundwork_codemap as M
 import groundwork_contracts as CT
 import groundwork_core as C
 import groundwork_decisions as AD
+import groundwork_deps as DP
 import groundwork_discover as D
 import groundwork_doctor as X
 import groundwork_export as EX
@@ -574,6 +575,34 @@ def cmd_skill_notice(_a) -> None:
             f"Design choices it suggests belong in the spec as testable requirements before any file is written. Writing files by shell is gated like the Write tool.",
         )
     )
+
+
+def after_edit_lines(path: Path, session_cwd: str | None) -> list[str]:
+    """What the agent should know about a file it just changed: what depends on it."""
+    ctx = C.detect(path.parent, session_cwd)
+    if ctx.level not in ("repo", "standalone") or ctx.repo is None:
+        return []
+    try:
+        rel = path.resolve().relative_to(ctx.repo.resolve()).as_posix()
+    except ValueError:
+        return []
+    line = DP.note(ctx.repo, rel)
+    return [line] if line else []
+
+
+def cmd_after_edit(_a) -> None:
+    """After an edit: name the files that import the edited one. Adds context only; never blocks."""
+    full = hook_input()
+    paths, understood = G.edit_targets(full)
+    if not understood:
+        return
+    lines: list[str] = []
+    for path in paths[
+        :3
+    ]:  # one apply_patch can touch many files; the first few are enough to say
+        lines += after_edit_lines(path, G.session_cwd(full))
+    if lines:
+        out(G.context(full, "PostToolUse", "[groundwork] " + " ".join(lines)))
 
 
 def cmd_gate_bash(_a) -> None:
@@ -2273,6 +2302,7 @@ HOOKS = (
     "gate",
     "gate-bash",
     "skill-notice",
+    "after-edit",
     "stop-brevity",
     "alert-stop",
     "alert-question",
@@ -2302,6 +2332,7 @@ def main() -> None:
         ("gate", cmd_gate),
         ("gate-bash", cmd_gate_bash),
         ("skill-notice", cmd_skill_notice),
+        ("after-edit", cmd_after_edit),
         ("stop-brevity", cmd_stop_brevity),
         ("alert-stop", cmd_alert_stop),
         ("alert-question", cmd_alert_question),

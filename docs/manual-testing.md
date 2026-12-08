@@ -117,7 +117,7 @@ In enforce mode, open the file named in the last line (`Full detail: …`): it m
 ## 3b. Devin (CLI or Desktop)
 
 1. `devin plugins install --local ./plugins/groundwork-specflow`. This links the folder, so edits apply on the next session.
-2. Start `devin` in the sandbox and run `/hooks`. You should see SessionStart, UserPromptSubmit, Stop, PreToolUse (gate, skill-notice, gate-bash) and PostToolUse (skill-notice) from groundwork-specflow.
+2. Start `devin` in the sandbox and run `/hooks`. You should see SessionStart, UserPromptSubmit, Stop, PreToolUse (gate, skill-notice, gate-bash) and PostToolUse (after-edit, skill-notice) from groundwork-specflow.
 3. Ask "what level is this?". The answer should match `groundwork.py status`, and the context starts with the rules plus a `HOST: Devin` note.
 4. Ask for a code change before anything is approved. The `write`/`edit`/`apply_patch` call and an `exec` like `echo x > app.py` must both be blocked with a groundwork reason.
 5. Type `/groundwork-specflow:approve RFC-0001`. You should get a result line. If you get "no result" instead, the prompt hook didn't see the command, so note it and approve from a terminal with `groundwork.py approve`.

@@ -236,7 +236,7 @@ def languages(repo: Path) -> dict[str, int]:
         if lg is None:
             counts[(L.other_lang(rel) or "other").lower()] += 1
             continue
-        counts[{"py": "python", "go": "go"}.get(lg, "javascript")] += 1
+        counts[{"py": "python", "go": "go", "rs": "rust"}.get(lg, "javascript")] += 1
         ts = ts or PurePosixPath(rel).suffix in (".ts", ".tsx", ".mts", ".cts")
     if (repo / "pyproject.toml").is_file() and not counts["python"]:
         counts["python"] = 0

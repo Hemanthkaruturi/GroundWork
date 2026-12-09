@@ -585,16 +585,27 @@ def after_edit_lines(path: Path, session_cwd: str | None) -> list[str]:
         return []
     lines = []
     for base in (ctx.repo, ctx.workspace):
-        if base is None:
-            continue
+        rel = _rel_inside(path, base) if base is not None else None
+        if rel is not None:
+            lines.append(AD.note(base, rel))
+    rel = _rel_inside(path, ctx.repo)
+    if rel is not None:
+        lines.append(DP.note(ctx.repo, rel))
+    return [x for x in lines if x]
+
+
+def _rel_inside(path: Path, base: Path) -> str | None:
+    """`path` relative to `base`, or None when it is not inside. Real paths first; then the path as written, so
+    a symlink in the repo that points outside it is still named by its place in the repo."""
+    for p, b in (
+        (path.resolve(), base.resolve()),
+        (Path(os.path.abspath(path)), Path(os.path.abspath(base))),
+    ):
         try:
-            rel = path.resolve().relative_to(base.resolve()).as_posix()
+            return p.relative_to(b).as_posix()
         except ValueError:
             continue
-        lines.append(AD.note(base, rel))
-    rel = path.resolve().relative_to(ctx.repo.resolve()).as_posix()
-    lines.append(DP.note(ctx.repo, rel))
-    return [x for x in lines if x]
+    return None
 
 
 def cmd_after_edit(_a) -> None:

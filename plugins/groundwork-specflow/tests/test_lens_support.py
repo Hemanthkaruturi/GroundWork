@@ -350,7 +350,7 @@ class BoardGitDatesAndExport(CheckBase):
             ).stdout
         )
         self.assertEqual(snap["schema_version"], "1.0")
-        self.assertEqual(snap["engine_version"], "0.1.34")
+        self.assertEqual(snap["engine_version"], "0.1.35")
         self.assertEqual(snap["kind"], "workspace")
         self.assertIn("api", snap["repos"])
         self.assertIn("api", snap["sub_repo_groundwork"])

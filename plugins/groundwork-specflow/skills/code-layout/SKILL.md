@@ -48,10 +48,10 @@ Only change a recorded decision when the user asks (`--force`).
 ## The standard layout
 
 ```
-<root>/                      (src/<app>/, src/, internal/ for Go — recorded as "root")
+<root>/                      (src/<app>/, src/, internal/ for Go, src/ for Rust — recorded as "root")
   core/          business rules and use cases. NO network, database, SDKs, files-as-storage or env vars.
     <area>/      group by business area (billing/, orders/), not by file type
-    ports.py     the interfaces core needs ("an LLM", "an order store"), e.g. typing.Protocol / TS interface / Go interface
+    ports.py     the interfaces core needs ("an LLM", "an order store"), e.g. typing.Protocol / TS interface / Go interface / Rust trait
   connectors/    the ONLY code that talks to the outside world
     llm/         one folder per external system, named by ROLE, not vendor …
     database/    … the vendor goes inside: llm/anthropic.py, database/postgres.py
@@ -78,7 +78,7 @@ tests/           mirrors the same folders; core tests need no network or databas
 | An HTTP route, CLI command, queue consumer, cron job | `entrypoints/<kind>/` — and it only calls core |
 | Reading `os.environ` / `process.env` / a secret | `config/` — pass the values in |
 | A prompt | `prompts/` |
-| Creating clients and passing them to core | the wiring file (`app.py`, `main.ts`, `cmd/<name>/main.go`) |
+| Creating clients and passing them to core | the wiring file (`app.py`, `main.ts`, `cmd/<name>/main.go`, `src/main.rs`) |
 | A UI piece / a screen (web) | `components/` / `pages/` |
 | "A helper used everywhere" | next to the code that uses it, named for what it does. Never `utils/`, `helpers/`, `common/`, `misc/`, `shared/`. |
 
@@ -91,6 +91,7 @@ Code reads secrets **only from environment variables**. Never write a key, token
   - Python: `from dotenv import load_dotenv; load_dotenv()` (`uv add python-dotenv`), then `os.environ["NAME"]`.
   - Node: `node --env-file=.env` (Node 20.6+) or `import "dotenv/config"`, then `process.env.NAME`.
   - Go: `godotenv.Load()` in `cmd/<name>/main.go`, then `os.Getenv("NAME")`.
+  - Rust: `dotenvy::dotenv().ok()` in `src/main.rs` or `config/` (`cargo add dotenvy`), then `std::env::var("NAME")`.
 - **Front ends never hold secrets.** Everything they read ships to the browser, so they get only public values and call a server for anything secret. **Libraries never load `.env`.**
 - **Keep repos:** keep the existing way of loading settings. Only the safety rules apply: `.env` ignored, never committed, no keys in files.
 - If you find a key in a file, don't just move it: tell the user it must be **rotated**, because it may already be in git history.

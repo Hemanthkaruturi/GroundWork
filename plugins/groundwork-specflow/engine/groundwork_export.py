@@ -48,9 +48,9 @@ def engine_version() -> str:
     plugin_json = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
     try:
         data = json.loads(plugin_json.read_text(encoding="utf-8"))
-        return str(data.get("version") or "0.1.34")
+        return str(data.get("version") or "0.1.35")
     except (OSError, ValueError):
-        return "0.1.34"
+        return "0.1.35"
 
 
 def _redact_line(line: str) -> str:

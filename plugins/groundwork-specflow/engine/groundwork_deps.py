@@ -2,7 +2,7 @@
 
 An agent that changes a function sees the file it edited, not the five files that call it. After each edit the
 `after-edit` hook names the files that import the edited one, so the agent checks them before it calls the work
-done. Read from the same import statements the layout checks use (Python, JavaScript/TypeScript, Go), by plain
+done. Read from the same import statements the layout checks use (Python, JavaScript/TypeScript, Go, Rust), by plain
 text matching: no model, no network, no index to keep up to date. A dynamic import or an import through a path
 alias the scan does not know is not seen, so the list can be short; it is never padded with guesses.
 """
@@ -95,6 +95,53 @@ def _js_hits(text: str, src: str, targets: set[str]) -> bool:
     return False
 
 
+def _rs_aliases(repo: Path, mod: str) -> dict[str, str]:
+    """{path: name} for each item of `mod` its parent module hands on with `pub use` (parser/mod.rs saying
+    `pub use self::matcher::Matcher` makes crate::parser::Matcher reach parser/matcher.rs). One hop: the parent
+    is where Rust code re-exports, and following every chain would read the crate twice."""
+    parent = PurePosixPath(mod).parent.as_posix()
+    out: dict[str, str] = {}
+    for f in (
+        f"{parent}/mod.rs",
+        f"{parent}.rs",
+        f"{parent}/lib.rs",
+        f"{parent}/main.rs",
+    ):
+        try:
+            text = (repo / f).read_text(encoding="utf-8", errors="replace")[:MAX_BYTES]
+        except OSError:
+            continue
+        for spec, name in L.rs_reexports(L._strip_comments(text, "rs")):
+            if spec.endswith("*"):
+                continue  # a glob hands on everything: no name to look for
+            cand = L.rs_target(repo, f, spec)
+            if cand and cand.startswith(mod + "/") and "/" not in cand[len(mod) + 1 :]:
+                out[f"{L.rs_module_dir(f)}/{name}"] = name
+    return out
+
+
+def _rs_hits(
+    repo: Path, text: str, src: str, mod: str, aliases: dict[str, str]
+) -> bool:
+    """A Rust file uses module `mod` (a path without extension) when one of its paths lands on the module or on
+    an item in it, directly or through a re-export. A path that goes on into one of the module's own child
+    modules is about the child, not it."""
+    for spec, _line, _lv in L.imports(text, "rs"):
+        cand = L.rs_target(repo, src, spec)
+        if not cand:
+            continue
+        if cand == mod or any(cand == a or cand.startswith(a + "/") for a in aliases):
+            return True
+        if cand.startswith(mod + "/"):
+            seg = cand[len(mod) + 1 :].split("/")[0]
+            if (
+                not (repo / mod / f"{seg}.rs").is_file()
+                and not (repo / mod / seg).is_dir()
+            ):
+                return True
+    return False
+
+
 def _go_module(repo: Path) -> str | None:
     try:
         m = re.search(
@@ -119,6 +166,13 @@ def importers(
     if lg == "py":
         mods = _py_modules(repo, rel)
         needle = path.parent.name if path.stem == "__init__" else path.stem
+    elif lg == "rs":
+        mod = L.rs_module_path(rel)
+        if mod is None:
+            return [], True  # a crate root: every file of the crate reaches it
+        aliases = _rs_aliases(repo, mod)
+        needle = PurePosixPath(mod).name
+        needles = [needle, *aliases.values()]
     elif lg == "js":
         targets = {rel, rel_noext}
         if path.stem == "index":
@@ -147,13 +201,18 @@ def importers(
                 text = fh.read(MAX_BYTES)
         except OSError:
             continue
-        if needle and needle not in text:
+        if lg == "rs":
+            if not any(n in text for n in needles):
+                continue
+        elif needle and needle not in text:
             continue  # cheap: most files never mention the edited one
         text = L._strip_comments(text, lg)
         if lg == "py":
             hit = _py_hits(text, src, rel_noext, mods)
         elif lg == "js":
             hit = _js_hits(text, src, targets)
+        elif lg == "rs":
+            hit = _rs_hits(repo, text, src, mod, aliases)
         else:
             hit = any(spec == go_spec for spec, _l, _lv in L.imports(text, "go"))
         if hit and not L.is_generated(repo, whole, src):

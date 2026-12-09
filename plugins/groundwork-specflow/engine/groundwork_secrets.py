@@ -98,6 +98,9 @@ ENV_NAME = {
     "go": re.compile(
         r"""\bos\.(?:Getenv|LookupEnv)\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)"""
     ),
+    "rs": re.compile(
+        r"""\b(?:env|dotenvy?)::var(?:_os)?\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)"""
+    ),
 }
 SECRET_NAME = re.compile(
     r"SECRET|PASSWORD|PASSWD|PRIVATE|TOKEN|CREDENTIAL|API_KEY$|ACCESS_KEY",

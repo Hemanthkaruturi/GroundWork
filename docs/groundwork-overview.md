@@ -13,7 +13,7 @@ GroundWork is a plugin for Claude Code, Codex and Devin. It makes the agent foll
 | 20 skills | one for each step of the path, plus resume, refresh, bugs, ownership, code layout, code quality, baseline, plain writing and feedback |
 | 11 hooks | the gate before edits and shell commands, session awareness, reminders that point at the code a request is about, a note after each edit on what it can break, reply length, and optional alerts when the agent waits for you |
 | 95 numbered rules | checked with no AI and no network, on a laptop, in a git hook and in CI |
-| 493 automated tests | the whole lifecycle, and every rule has a test that breaks exactly that rule |
+| 494 automated tests | the whole lifecycle, and every rule has a test that breaks exactly that rule |
 | 3 coding agents | Claude Code, Codex (CLI) and Devin (CLI and Desktop), from the same plugin |
 | 3 platforms | Linux, macOS and Windows, tested on Python 3.10 and 3.12 |
 | 0 network calls | it runs on your machine, collects nothing and sends nothing; feedback is a link you choose to open |
@@ -1060,6 +1060,22 @@ The agent offers at most a few, and a person records each one on purpose. `groun
 ```
 or `documented in docs/RETRIEVAL_BENCHMARK_FINDINGS.md`, or simply `historical rationale unknown`, which is a valid answer. A commit subject is a topic, never a reason or a date, and `check` refuses an ADR that presents one as such, that puts the label anywhere but first in section 3, or that names a person without a date. A surface that another repo already calls becomes an **as-built contract** (`new-contract … --as-built`) with named provider and consumer reviewers. Approval counts signers; `check` warns while a named reviewer has not signed, because two signatures do not prove both sides looked.
 
+A contract needs at least two sign-offs, one per side. In a project where one person reviews everything, that person is named as both the provider and the consumer reviewer, and the contract may then ask for one. Until then, the advice says how *(real output)*:
+```
+shop-search-api.md: in-review (1/2 sign-offs: Priya Nair)
+Next step for shop-search-api.md: 1 more sign-off(s) needed. Each remaining signer runs
+/groundwork-specflow:approve shop-search-api.md; a contract needs one sign-off per side, at least 2.
+If you alone review both sides, name yourself as `provider_reviewer` and as every `consumer_reviewers`
+entry, lower `signoffs_required: 2` to 1 in its front matter and run
+/groundwork-specflow:approve shop-search-api.md again. A bypass does not replace sign-offs.
+```
+Lowering the count while two different people are named is refused *(real output)*:
+```
+ERROR   GW045  CONTRACTS/shop-search-api.md: signoffs_required must be a whole number of at least 2
+(now '1'); 1 is allowed only when the same person is named as provider_reviewer and as every
+consumer_reviewers entry (a sole reviewer)
+```
+
 ### 5.35 Alerts: know when the agent is waiting for you
 Long runs mean people switch windows. With alerts on, the agent rings when it stops at one of GroundWork's gates: an RFC or spec is ready for approval, it is about to ask a question, or a feature's handover is written. Each alert is a sound, a desktop notification and a short spoken phrase. Each document version rings once, so an unchanged draft does not ring again.
 
@@ -1227,7 +1243,7 @@ The step-by-step version is in `docs/manual-testing.md`.
 | `quality`, `quality init`, `quality keep`, `quality set`, `quality ignore`, `verify` (`--fix`, `--step`) | record the repo's code quality toolchain; run format, lint, types, tests and browser tests |
 | `codemap`, `codemap --check` | write `CODEMAP.md` (where each kind of code lives) from the code; check it is current |
 
-**Quality:** 493 automated tests cover the whole lifecycle, on Linux, macOS and Windows, on Python 3.10 and 3.12. Every numbered rule has a test that breaks exactly that rule.
+**Quality:** 494 automated tests cover the whole lifecycle, on Linux, macOS and Windows, on Python 3.10 and 3.12. Every numbered rule has a test that breaks exactly that rule.
 
 **Privacy:** it runs locally, makes no network requests, has no telemetry, and never uses, stores or sends credentials. The key check reports only where a key is, never the key itself, and never opens `.env`. Feedback is a draft and a link: nothing is sent unless the person opens the link and presses Submit. See `PRIVACY.md`.
 

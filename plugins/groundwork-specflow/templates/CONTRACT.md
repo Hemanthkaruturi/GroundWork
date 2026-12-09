@@ -21,7 +21,9 @@ created: {{date}}
 describes the surface as observed in the provider's code and docs, not a new design; `observed_at` says when.
 Name the humans who review it: `provider_reviewer` and `consumer_reviewers`. Approval counts distinct
 signers only; whether both sides really reviewed is a human procedure, and `check` warns when a named
-reviewer has not signed. A shipped contract is never changed in a breaking way in place: add a version. -->
+reviewer has not signed. `signoffs_required` is at least 2 (one per side); a sole reviewer, named as both
+`provider_reviewer` and every `consumer_reviewers` entry, may set it to 1. A shipped contract is never
+changed in a breaking way in place: add a version. -->
 
 ## 1. Provider and consumers
 [TODO: who serves this, who calls it, and where each consumer's copy of the contract lives]

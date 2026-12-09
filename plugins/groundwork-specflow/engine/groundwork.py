@@ -908,12 +908,22 @@ def signoff_help(p: Path, st: C.DocState) -> str:
             "can satisfy it. Set it to the number of reviewers (1 or more) and approve again."
         )
     left = st.needed - len(set(st.signers))
-    floor = C.min_signoffs(st.meta)
+    contract = CT.is_contract(p)
+    floor = (
+        CT.min_signoffs(C.detect(p), st.meta) if contract else C.min_signoffs(st.meta)
+    )
     lower_to = max(len(set(st.signers)), floor)
     if lower_to < st.needed:
         alternative = (
             f", or, if you are the only reviewer, lower `signoffs_required: {st.needed}` to {lower_to} in its "
             f"front matter and run /groundwork-specflow:approve {p.name} again (existing sign-offs still count)"
+        )
+    elif contract and floor > 1:
+        alternative = (
+            f"; a contract needs one sign-off per side, at least {floor}. If you alone review both sides, "
+            "name yourself as `provider_reviewer` and as every `consumer_reviewers` entry, lower "
+            f"`signoffs_required: {st.needed}` to 1 in its front matter and run "
+            f"/groundwork-specflow:approve {p.name} again"
         )
     else:
         alternative = (

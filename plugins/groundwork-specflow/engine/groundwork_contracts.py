@@ -154,7 +154,26 @@ def reviewer_gaps(ctx: C.Ctx, path: Path, meta: dict) -> tuple[list[str], str]:
     ) if unsigned else ""
 
 
-def metadata_problems(path: Path, meta: dict) -> list[str]:
+def sole_reviewer(ctx: C.Ctx | None, meta: dict) -> bool:
+    """True when both sides are named and every named reviewer is the same person: one human reviews
+    the provider and consumer sides, so one sign-off is all the project can give."""
+    if assignment_gaps(meta):
+        return False
+    named = named_reviewers(meta)
+    ppl = PP.people(ctx) if ctx else []
+    return all(_same(ppl, named[0], n) for n in named[1:])
+
+
+def min_signoffs(ctx: C.Ctx | None, meta: dict) -> int:
+    """The fewest sign-offs a contract may require: one per side (2), or 1 for a sole reviewer."""
+    return 1 if sole_reviewer(ctx, meta) else 2
+
+
+def is_contract(path: Path) -> bool:
+    return path.parent.name == "CONTRACTS" and governed(path) is not None
+
+
+def metadata_problems(path: Path, meta: dict, ctx: C.Ctx | None = None) -> list[str]:
     bad = [f"front matter missing: {f}" for f in FIELDS if f not in meta]
     bad += [
         f"front matter blank: {f}"
@@ -174,9 +193,16 @@ def metadata_problems(path: Path, meta: dict) -> list[str]:
             f"origin '{o}' is not valid for a contract (as-built contracts use 'baseline')"
         )
     sr = str(meta.get("signoffs_required", "2") or "").strip()
-    if not sr.isdigit() or int(sr) < 2:
+    floor = min_signoffs(ctx, meta)
+    if not sr.isdigit() or int(sr) < floor:
         bad.append(
-            f"signoffs_required must be a whole number of at least 2 (now '{sr}')"
+            f"signoffs_required must be a whole number of at least {floor} (now '{sr}')"
+            + (
+                "; 1 is allowed only when the same person is named as provider_reviewer and as every "
+                "consumer_reviewers entry (a sole reviewer)"
+                if sr == "1"
+                else ""
+            )
         )
     return bad
 

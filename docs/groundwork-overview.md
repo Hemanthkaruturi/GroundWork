@@ -898,7 +898,7 @@ Every repo gets the same rule: code reads secrets only from environment variable
 .env.*
 !.env.example
 ```
-On the standard layout, `.env` is loaded once, in `config/` (Python `load_dotenv()`, Node `--env-file`, Go `godotenv`). `layout init --create` writes a `.env.example` listing every name the code already reads, with no values *(real output)*:
+On the standard layout, `.env` is loaded once, in `config/` (Python `load_dotenv()`, Node `--env-file`, Go `godotenv`, Rust `dotenvy`). `layout init --create` writes a `.env.example` listing every name the code already reads, with no values *(real output)*:
 ```
 # Every environment variable this app reads, with NO real values. Commit this file.
 # Copy it to .env (git-ignored) and fill in real values locally; in production the platform sets them.
@@ -1170,7 +1170,7 @@ The step-by-step version is in `docs/manual-testing.md`.
 - It works with **Claude Code**, **Codex** (CLI) and **Devin** (CLI and Desktop). Devin and Codex cloud sessions and the Codex IDE extension get no hook enforcement. In Codex, nothing is enforced until each person trusts the hooks in `/hooks`. Codex support relies on Codex reading Claude-format plugins, which Codex doesn't document. The engine is agent-neutral, so other agents can get a thin adapter.
 - The coding rules are instructions, and agents can still slip. The linters, type checkers and tests run by `verify` are what actually hold the line, so a repo is only as strict as the tools it records. `verify` runs those tools, so they must be installed where it runs.
 - The key check looks for well-known key formats (Anthropic, OpenAI, AWS, GitHub, Slack, Google, Stripe, private keys). It doesn't find passwords or keys in unknown formats; use a dedicated secret scanner for that.
-- The code layout checks read imports as text, for Python, JavaScript/TypeScript and Go only. They can miss an unusual import or flag the odd false one, which is why they are warnings. Code in other languages is not checked and does not appear in the code map.
+- The code layout checks read imports as text, for Python, JavaScript/TypeScript, Go and Rust only. They can miss an unusual import or flag the odd false one, which is why they are warnings. Code in other languages is not checked and does not appear in the code map.
 - Feedback removes the names GroundWork can see (folders, features, RFCs, bugs, people in PROJECT.md, the git identity) and common shapes (paths, emails, URLs, keys, code). It can't recognise a client or product name it has never seen, so a name typed only in free text can get through. That is why the person reads the draft before sending, and the issue form asks them to confirm. Sending needs a GitHub account, and the issue is public.
 - It adds steps. That is the point, but tiny fixes need the human-run bypass.
 

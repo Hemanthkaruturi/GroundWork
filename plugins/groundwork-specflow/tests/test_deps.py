@@ -121,6 +121,21 @@ class Importers(Base):
         o = hook(self.repo, "after-edit", {"command": patch})
         self.assertIn("`a.py` is imported by 1 file(s): `b.py`", o["additionalContext"])
 
+    def test_a_symlink_to_a_file_outside_the_repo_is_named_by_its_place_in_the_repo(
+        self,
+    ):
+        outside = self.root / "shared" / "money.py"
+        write(self.root, "shared/money.py", "x = 1\n")
+        try:
+            (self.repo / "money.py").symlink_to(outside)
+        except OSError:
+            self.skipTest("this system cannot make symlinks")
+        write(self.repo, "shop.py", "import money\n")
+        o = hook(self.repo, "after-edit", {"file_path": str(self.repo / "money.py")})
+        self.assertIn(
+            "`money.py` is imported by 1 file(s): `shop.py`", o["additionalContext"]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

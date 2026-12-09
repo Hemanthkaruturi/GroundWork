@@ -168,10 +168,57 @@ CATEGORY = {
     "payments": {"stripe", "github.com/stripe"},
     "files / remote shell": {"paramiko", "ftplib"},
 }
+# Rust crates (L.EXTERNAL_RS), by the name code uses; a name shared with another language is already above
+for _kind, _crates in {
+    "llm": {"async_openai", "openai_api_rs", "ollama_rs"},
+    "database": {
+        "sqlx",
+        "diesel",
+        "diesel_async",
+        "sea_orm",
+        "tokio_postgres",
+        "postgres",
+        "deadpool_postgres",
+        "bb8_postgres",
+        "mysql_async",
+        "rusqlite",
+        "scylla",
+        "neo4rs",
+        "surrealdb",
+    },
+    "cache": {"deadpool_redis", "fred"},
+    "search / vectors": {"opensearch", "meilisearch_sdk"},
+    "http": {
+        "reqwest",
+        "ureq",
+        "surf",
+        "isahc",
+        "attohttpc",
+        "awc",
+        "hyper",
+        "tokio_tungstenite",
+        "tungstenite",
+        "tonic",
+    },
+    "cloud": {"aws_config", "aws_sdk_*", "rusoto_*", "google_cloud_*", "azure_*"},
+    "queue": {"rdkafka", "lapin", "async_nats"},
+    "email / messaging": {"lettre"},
+    "files / remote shell": {"ssh2", "russh", "suppaftp"},
+}.items():
+    CATEGORY[_kind] |= _crates
 
 
 def category(lib: str) -> str:
-    return next((c for c, libs in CATEGORY.items() if lib in libs), "other")
+    """`name*` in a set covers a family of crates (aws_sdk_s3, aws_sdk_sqs …)."""
+    return next(
+        (
+            c
+            for c, libs in CATEGORY.items()
+            if lib in libs
+            or any(n.endswith("*") and lib.startswith(n[:-1]) for n in libs)
+        ),
+        "other",
+    )
 
 
 def _folder(rel: str) -> str:
@@ -195,7 +242,9 @@ def facts(repo: Path) -> dict:
         langs[
             L.other_lang(rel)
             if lg is None
-            else {"py": "Python", "go": "Go"}.get(lg, "JavaScript/TypeScript")
+            else {"py": "Python", "go": "Go", "rs": "Rust"}.get(
+                lg, "JavaScript/TypeScript"
+            )
         ] += 1
         if L.is_test(rel):
             tests[_folder(rel)] += 1
@@ -214,7 +263,11 @@ def facts(repo: Path) -> dict:
             stem = PurePosixPath(rel).stem
             role = (
                 "entry / wiring"
-                if stem in L.WIRING_STEMS - {"__init__", "mod"} and rel.count("/") <= 2
+                if (
+                    stem in L.WIRING_STEMS - {"__init__", "mod"}
+                    or (rel.endswith(".rs") and stem in ("lib", "build"))
+                )
+                and rel.count("/") <= 2
                 else ""
             )
         if role in ("wiring", "entry / wiring"):

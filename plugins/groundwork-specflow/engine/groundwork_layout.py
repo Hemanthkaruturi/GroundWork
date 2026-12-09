@@ -128,6 +128,7 @@ CODE_EXT = {
     ".mts",
     ".cts",
     ".go",
+    ".rs",
     ".vue",
     ".svelte",
 }
@@ -142,7 +143,7 @@ TEST_DIRS = {
     "cypress",
 }
 TEST_FILE = re.compile(
-    r"(^test_.*\.py|.*_test\.(py|go)|.*\.(test|spec)\.[cm]?[jt]sx?|conftest\.py)$"
+    r"(^test_.*\.py|.*_test\.(py|go)|.*\.(test|spec)\.[cm]?[jt]sx?|conftest\.py|(.*_)?tests?\.rs)$"
 )
 WIRING_STEMS = {
     "app",
@@ -308,6 +309,61 @@ SERVER_SIDE = {
     "net/http",
     "net/http/*",
 }  # clients and servers alike: connectors or entrypoints
+# Rust crates by the name code uses (`use reqwest::Client`): dashes become underscores. `name*` matches a family.
+EXTERNAL_RS = {
+    "async_openai",
+    "openai_api_rs",
+    "anthropic",
+    "ollama_rs",
+    "reqwest",
+    "ureq",
+    "surf",
+    "isahc",
+    "attohttpc",
+    "awc",
+    "tokio_tungstenite",
+    "tungstenite",
+    "sqlx",
+    "diesel",
+    "diesel_async",
+    "sea_orm",
+    "tokio_postgres",
+    "postgres",
+    "deadpool_postgres",
+    "bb8_postgres",
+    "mysql",
+    "mysql_async",
+    "rusqlite",
+    "mongodb",
+    "scylla",
+    "neo4rs",
+    "surrealdb",
+    "redis",
+    "deadpool_redis",
+    "fred",
+    "elasticsearch",
+    "opensearch",
+    "meilisearch_sdk",
+    "qdrant_client",
+    "aws_config",
+    "aws_sdk_*",
+    "rusoto_*",
+    "google_cloud_*",
+    "azure_*",
+    "rdkafka",
+    "lapin",
+    "async_nats",
+    "nats",
+    "lettre",
+    "stripe",
+    "ssh2",
+    "russh",
+    "suppaftp",
+}
+RS_SERVER_SIDE = {
+    "hyper",
+    "tonic",
+}  # clients and servers alike: connectors or entrypoints
 
 ENV_READ = {
     "py": re.compile(
@@ -319,6 +375,10 @@ ENV_READ = {
     ),
     "go": re.compile(
         r"\bos\.(Getenv|LookupEnv|Environ)\s*\(|\bgodotenv\.(Load|Overload|Read)\s*\("
+    ),
+    # `env!` and `option_env!` are left out: they read the build's environment (a version string), not settings
+    "rs": re.compile(
+        r"\benv::(?:var|var_os|vars|vars_os)\s*\(|\b(?:dotenvy?|envy)::\w+\s*\("
     ),
 }
 # Build output: a header a generator writes, a minified bundle, or the JS loader a WebAssembly build
@@ -350,11 +410,20 @@ JS_IMPORT = re.compile(
 GO_BLOCK = re.compile(r"^import\s*\((.*?)\)", re.MULTILINE | re.DOTALL)
 GO_SINGLE = re.compile(r'^import\s+(?:[\w.]+\s+)?"([^"]+)"', re.MULTILINE)
 GO_PATH = re.compile(r'"([^"]+)"')
+RS_USE = re.compile(r"^\s*(pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);", re.MULTILINE)
+RS_EXTERN = re.compile(r"^\s*extern\s+crate\s+(\w+)", re.MULTILINE)
+# A path written out in the code (`crate::db::save(..)`, `reqwest::get(..)`), not imported with `use` first
+RS_PATH = re.compile(r"(?<![\w:$])([a-z_]\w*(?:::[A-Za-z_]\w*)+)")
+RS_ROOT_DIRS = {
+    "bin",
+    "tests",
+    "examples",
+    "benches",
+}  # each file directly inside is a crate of its own
 
 
 # Languages the layout rules do not read, still code: the code map and the quality toolchain count them.
 OTHER_LANGS = {
-    ".rs": "Rust",
     ".c": "C/C++",
     ".h": "C/C++",
     ".cc": "C/C++",
@@ -378,7 +447,7 @@ OTHER_LANGS = {
 
 
 def other_lang(path: str) -> str | None:
-    """The name of a language the layout rules do not read (Rust, C/C++, Java …), or None."""
+    """The name of a language the layout rules do not read (C/C++, Java, Ruby …), or None."""
     return OTHER_LANGS.get(PurePosixPath(path).suffix.lower())
 
 
@@ -388,6 +457,8 @@ def lang(path: str) -> str | None:
         return "py"
     if ext == ".go":
         return "go"
+    if ext == ".rs":
+        return "rs"
     return "js" if ext in CODE_EXT else None
 
 
@@ -532,6 +603,15 @@ def is_wiring(lay: Layout, rel: str) -> bool:
     parent = p.parent.as_posix() if p.parent.as_posix() != "" else "."
     if parent == lay.root and p.stem in WIRING_STEMS:
         return True
+    if p.suffix == ".rs" and (
+        p.name == "build.rs"
+        or (parent == lay.root and p.stem == "lib")
+        or (
+            any(x in ("bin", "examples") for x in p.parts[:-1])
+            and (_under(rel, lay.root) or p.parts[0] == "examples")
+        )
+    ):
+        return True  # a crate's roots, build script, binaries and examples: they put the parts together
     return "cmd" in p.parts[:-1] and (
         p.parts.index("cmd") == 0 or _under(rel, _rel(f"{lay.root}/cmd"))
     )
@@ -583,6 +663,8 @@ def is_generated(repo: Path, lay: Layout, rel: str) -> bool:
 
 def is_test(rel: str) -> bool:
     p = PurePosixPath(rel)
+    if p.suffix == ".rs" and "benches" in p.parts[:-1]:
+        return True
     return bool(TEST_FILE.match(p.name)) or any(x in TEST_DIRS for x in p.parts[:-1])
 
 
@@ -603,7 +685,7 @@ def code_files(
     skip_generated: bool = True,
     all_langs: bool = False,
 ) -> list[str]:
-    """Code files under the layout's folders: Python, JS/TS and Go, plus every language in OTHER_LANGS
+    """Code files under the layout's folders: Python, JS/TS, Go and Rust, plus every language in OTHER_LANGS
     with `all_langs`. Build output is left out unless `skip_generated` is False."""
     out: list[str] = []
     for top in _scan_roots(lay):
@@ -682,6 +764,12 @@ def imports(text: str, lg: str) -> list[tuple[str, int, int]]:
     elif lg == "js":
         for m in JS_IMPORT.finditer(text):
             out.append((m.group(1), _line(text, m.start(1)), 0))
+    elif lg == "rs":
+        seen: set[str] = set()
+        for spec, pos in _rs_refs(text):
+            if spec not in seen:
+                seen.add(spec)
+                out.append((spec, _line(text, pos), 0))
     else:
         for b in GO_BLOCK.finditer(text):
             for m in GO_PATH.finditer(b.group(1)):
@@ -689,6 +777,186 @@ def imports(text: str, lg: str) -> list[tuple[str, int, int]]:
         for m in GO_SINGLE.finditer(text):
             out.append((m.group(1), _line(text, m.start()), 0))
     return out
+
+
+def _rs_tree(tree: str) -> list[str]:
+    """The paths one `use` tree names: `a::{self, b::{c, d}}` gives a, a::b::c, a::b::d."""
+    i = tree.find("{")
+    if i < 0:
+        return [tree] if tree else []
+    prefix, inner = tree[:i], tree[i + 1 : tree.rfind("}")]
+    parts, depth, start = [], 0, 0
+    for j, ch in enumerate(inner):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(inner[start:j])
+            start = j + 1
+    parts.append(inner[start:])
+    out = []
+    for part in (x for x in parts if x):
+        if part == "self":
+            out.append(prefix.removesuffix("::"))
+        else:
+            out += [prefix + x for x in _rs_tree(part)]
+    return out
+
+
+def _rs_refs(text: str) -> list[tuple[str, int]]:
+    """(path, offset) for each `use`, `extern crate`, and each path written out from `crate`, `self`, `super`
+    or a known outside crate. Other written-out paths (`std::`, `Vec::new`, `Ordering::Less`) are left out."""
+    out: list[tuple[str, int]] = []
+    spans = []
+    for m in RS_USE.finditer(text):
+        spans.append((m.start(), m.end()))
+        for spec, _name in _rs_use(m.group(2)):
+            spec = spec.removesuffix("::*")
+            if spec:
+                out.append((spec, m.start(2)))
+    for m in RS_EXTERN.finditer(text):
+        out.append((m.group(1), m.start(1)))
+    for m in RS_PATH.finditer(text):
+        if any(a <= m.start() < b for a, b in spans):
+            continue  # already read as a `use`
+        spec = m.group(1)
+        head = spec.split("::", 1)[0]
+        if head in ("crate", "self", "super") or external(spec, "rs"):
+            out.append((spec, m.start(1)))
+    inline = _rs_inline_mods(text)
+    fixed = []
+    for spec, pos in out:
+        # `super` inside an inline `mod tests { .. }` is the file's own module, one level per enclosing block
+        depth = sum(1 for a, b in inline if a <= pos < b)
+        segs = spec.split("::")
+        while depth and segs and segs[0] == "super":
+            segs[0] = "self"
+            if len(segs) > 1 and segs[1] == "super":
+                segs.pop(0)
+            depth -= 1
+        fixed.append(("::".join(segs), pos))
+    return sorted(fixed, key=lambda x: x[1])
+
+
+def _rs_use(tree: str) -> list[tuple[str, str]]:
+    """(path, name it is known by here) for each path one `use` tree names: `a::B as C` is (a::B, C)."""
+    tree = re.sub(r"\s+as\s+(\w+)", r"@\1", tree)
+    tree = re.sub(r"\s+", "", tree).removeprefix("::")
+    out = []
+    for spec in _rs_tree(tree):
+        path, _, alias = spec.partition("@")
+        out.append((path, alias or path.rsplit("::", 1)[-1]))
+    return out
+
+
+def rs_reexports(text: str) -> list[tuple[str, str]]:
+    """(path, name) for each `pub use` (any visibility): what a module hands on under its own name."""
+    return [x for m in RS_USE.finditer(text) if m.group(1) for x in _rs_use(m.group(2))]
+
+
+RS_INLINE_MOD = re.compile(r"\bmod\s+\w+\s*\{")
+
+
+def _rs_inline_mods(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each `mod name { .. }` block written inside a file, by brace counting."""
+    out = []
+    for m in RS_INLINE_MOD.finditer(text):
+        depth, i = 0, m.end() - 1
+        while i < len(text):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        out.append((m.end(), i))
+    return out
+
+
+def _cargo_dir(repo: Path, rel_dir: str) -> str | None:
+    """The nearest folder at or above `rel_dir` holding a Cargo.toml, or None."""
+    d = PurePosixPath(rel_dir)
+    while True:
+        if (repo / d / "Cargo.toml").is_file():
+            return d.as_posix()
+        if d.as_posix() in (".", ""):
+            return None
+        d = d.parent
+
+
+def _cargo_package(repo: Path, cargo_dir: str) -> str | None:
+    """The package's name as code writes it (`my-app` is `my_app`)."""
+    try:
+        text = (repo / cargo_dir / "Cargo.toml").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(
+        r'^\[package\][^\[]*?^\s*name\s*=\s*"([^"]+)"', text, re.MULTILINE | re.DOTALL
+    )
+    return m.group(1).replace("-", "_") if m else None
+
+
+def rs_crate_root(rel: str) -> bool:
+    """A file Rust compiles as a crate: lib.rs, main.rs, build.rs, or a file directly in bin/, tests/ …"""
+    p = PurePosixPath(rel)
+    return p.name in ("lib.rs", "main.rs", "build.rs") or p.parent.name in RS_ROOT_DIRS
+
+
+def rs_module_dir(rel: str) -> str:
+    """The folder that holds a Rust file's child modules: its own folder for a crate root or mod.rs, else
+    the folder named after it (src/a/b.rs keeps its children in src/a/b/)."""
+    p = PurePosixPath(rel)
+    if rs_crate_root(rel) or p.stem == "mod":
+        return _rel(p.parent.as_posix())
+    return _rel(p.with_suffix("").as_posix())
+
+
+def rs_module_path(rel: str) -> str | None:
+    """The module a Rust file defines, as a path without extension (src/a/b.rs and src/a/b/mod.rs are both
+    src/a/b). None for a crate root: every file of the crate reaches it, so it has no importers of its own."""
+    return None if rs_crate_root(rel) else rs_module_dir(rel)
+
+
+def rs_target(repo: Path, src: str, spec: str) -> str | None:
+    """Where a Rust path from `src` points, as a repo-relative path without extension (it may end in an
+    item: crate::db::save is src/db/save). None for another crate's path."""
+    segs = [s for s in spec.split("::") if s]
+    if not segs:
+        return None
+    head = segs[0]
+    if head in ("self", "super"):
+        base = PurePosixPath(rs_module_dir(src))
+        i = 0
+        while i < len(segs) and segs[i] in ("self", "super"):
+            if segs[i] == "super":
+                base = base.parent
+            i += 1
+        return _rel("/".join([base.as_posix(), *segs[i:]]))
+    cargo = _cargo_dir(repo, PurePosixPath(src).parent.as_posix())
+    if cargo is None:
+        return None
+    if head == "crate":
+        inner = (
+            PurePosixPath(src).relative_to(cargo).parts
+            if cargo != "."
+            else PurePosixPath(src).parts
+        )
+        if len(inner) >= 3 and inner[0] == "src" and inner[1] == "bin":
+            root = "src/bin" if len(inner) == 3 else f"src/bin/{inner[2]}"
+        elif len(inner) >= 2 and inner[0] in RS_ROOT_DIRS - {"bin"}:
+            root = inner[0] if len(inner) == 2 else f"{inner[0]}/{inner[1]}"
+        elif len(inner) == 1:
+            root = "."  # build.rs
+        else:
+            root = "src"
+        return _rel("/".join([cargo, root, *segs[1:]]))
+    if head == _cargo_package(
+        repo, cargo
+    ):  # a binary, test or example reaching its own library
+        return _rel("/".join([cargo, "src", *segs[1:]]))
+    return None
 
 
 def _go_module(repo: Path) -> str | None:
@@ -742,6 +1010,8 @@ def target_path(
             and layer_of(lay, cand)
             else None
         )
+    if lg == "rs":
+        return rs_target(repo, src, spec)
     if gomod and (spec == gomod or spec.startswith(gomod + "/")):
         return _rel(spec[len(gomod) :].lstrip("/") or ".")
     return None
@@ -779,6 +1049,15 @@ def external(spec: str, lg: str) -> tuple[str, set[str]] | None:
             return None
         hit = _match(spec, EXTERNAL_JS)
         return (hit, {"connectors"}) if hit else None
+    if lg == "rs":
+        crate = spec.split("::", 1)[0]
+        if crate in RS_SERVER_SIDE:
+            return (crate, {"connectors", "entrypoints"})
+        if crate in EXTERNAL_RS or any(
+            n.endswith("*") and crate.startswith(n[:-1]) for n in EXTERNAL_RS
+        ):
+            return (crate, {"connectors"})
+        return None
     if _match(spec, SERVER_SIDE):
         return ("net/http", {"connectors", "entrypoints"})
     hit = _match(spec, EXTERNAL_GO)
@@ -1037,6 +1316,9 @@ WEB_DEPS = {
     "solid-js",
     "preact",
     "@sveltejs/kit",
+    "yew",
+    "leptos",
+    "dioxus",
 }
 SERVER_DEPS = {
     "express",
@@ -1054,6 +1336,12 @@ SERVER_DEPS = {
     "litestar",
     "github.com/gin-gonic/gin",
     "github.com/labstack/echo",
+    "axum",
+    "actix-web",
+    "rocket",
+    "warp",
+    "poem",
+    "tide",
 }
 CLI_DEPS = {
     "click",
@@ -1062,6 +1350,9 @@ CLI_DEPS = {
     "yargs",
     "github.com/spf13/cobra",
     "argparse",
+    "clap",
+    "structopt",
+    "argh",
 }
 
 
@@ -1092,6 +1383,7 @@ def guess_profile(repo: Path) -> str:
         "requirements.txt",
         "go.mod",
         "setup.cfg",
+        "Cargo.toml",
     ):
         try:
             text += (
@@ -1110,7 +1402,12 @@ def guess_profile(repo: Path) -> str:
         return "web"
     if has(SERVER_DEPS) or (repo / "Dockerfile").is_file():
         return "service"
-    if has(CLI_DEPS) or '"bin"' in text or "[project.scripts]" in text:
+    if (
+        has(CLI_DEPS)
+        or '"bin"' in text
+        or "[project.scripts]" in text
+        or "[[bin]]" in text
+    ):
         return "cli"
     return "library" if text else "service"
 

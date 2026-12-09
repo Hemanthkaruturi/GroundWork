@@ -436,8 +436,90 @@ def path(repo: Path) -> Path:
 def write(repo: Path) -> Path:
     p = path(repo)
     prev = p.read_text(encoding="utf-8") if p.is_file() else ""
-    p.write_text(render(repo, facts(repo), prev), encoding="utf-8")
+    key = probe(repo)
+    f = facts(repo)
+    p.write_text(render(repo, f, prev), encoding="utf-8")
+    _remember(repo, key, fingerprint(f))
     return p
+
+
+# --- a cheap freshness probe -----------------------------------------------------------------------------------
+# `state` runs at every session start and every check. Computing the facts reads every code file; most of the time
+# nothing moved. So the last fingerprint is kept with a key made from what the facts are computed from: each code
+# file's name, size and modification time, the repo's GroundWork config and the engine itself. Listing and stat-ing
+# the files reads no file. When the key matches, the fingerprint is reused; when anything moved, the facts are
+# computed again. The cache is local (git-ignored) and safe to delete.
+
+CACHE = "codemap-cache.json"
+_ENGINE = ("groundwork_codemap.py", "groundwork_layout.py")
+
+
+def probe(repo: Path) -> str:
+    h = hashlib.sha256()
+    here = Path(__file__).resolve().parent
+    for name in _ENGINE:
+        try:
+            h.update((here / name).read_bytes())
+        except OSError:
+            h.update(name.encode())
+    try:
+        h.update((repo / ".groundwork" / "config.json").read_bytes())
+    except OSError:
+        h.update(b"no config")
+    for rel in L.code_files(
+        repo, L.whole_repo(repo), skip_generated=False, all_langs=True
+    ):
+        try:
+            st = (repo / rel).stat()
+        except OSError:
+            continue
+        h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+    return h.hexdigest()
+
+
+def _cache_file(repo: Path) -> Path | None:
+    d = repo / ".groundwork"
+    return (
+        d / CACHE if d.is_dir() else None
+    )  # never creates .groundwork/ in a repo that has none
+
+
+def _remember(repo: Path, key: str, fp: str) -> None:
+    p = _cache_file(repo)
+    if p is None:
+        return
+    gi = p.parent / ".gitignore"
+    try:
+        text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
+        if CACHE not in text.split():
+            gi.write_text(
+                text.rstrip("\n") + ("\n" if text.strip() else "") + CACHE + "\n",
+                encoding="utf-8",
+            )
+        p.write_text(
+            json.dumps({"key": key, "fingerprint": fp}) + "\n", encoding="utf-8"
+        )
+    except OSError:
+        pass  # a read-only checkout still works, just without the shortcut
+
+
+def current_fingerprint(repo: Path) -> str:
+    """The facts' fingerprint, from the cache when nothing it depends on moved."""
+    key = probe(repo)
+    p = _cache_file(repo)
+    try:
+        cached = json.loads(p.read_text(encoding="utf-8")) if p and p.is_file() else {}
+    except (OSError, ValueError):
+        cached = {}
+    if (
+        isinstance(cached, dict)
+        and cached.get("key") == key
+        and cached.get("fingerprint")
+    ):
+        return str(cached["fingerprint"])
+    fp = fingerprint(facts(repo))
+    _remember(repo, key, fp)
+    return fp
 
 
 def state(repo: Path) -> tuple[str, str]:
@@ -447,7 +529,7 @@ def state(repo: Path) -> tuple[str, str]:
         return "missing", ""
     text = p.read_text(encoding="utf-8")
     m = STAMP.search(text)
-    if not m or m.group(1) != fingerprint(facts(repo)):
+    if not m or m.group(1) != current_fingerprint(repo):
         return "outdated", ""
     n = text.count(TODO)
     if n:

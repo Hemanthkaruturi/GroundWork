@@ -43,6 +43,7 @@ import groundwork_codemap as M
 import groundwork_contracts as CT
 import groundwork_core as C
 import groundwork_decisions as AD
+import groundwork_deps as DP
 import groundwork_discover as D
 import groundwork_doctor as X
 import groundwork_export as EX
@@ -52,6 +53,7 @@ import groundwork_hooks as H
 import groundwork_host as G
 import groundwork_layout as L
 import groundwork_people as P
+import groundwork_pointers as PT
 import groundwork_quality as Q
 import groundwork_relations as R
 import groundwork_requests as RQ
@@ -387,6 +389,8 @@ def cmd_prompt_reminder(_a) -> None:
         if stale
         else ""
     )
+    if ctx.level in ("repo", "standalone") and ctx.repo is not None:
+        note += PT.note(ctx.repo, str(inp.get("prompt") or ""))
     out(
         G.context(
             inp,
@@ -571,6 +575,42 @@ def cmd_skill_notice(_a) -> None:
             f"Design choices it suggests belong in the spec as testable requirements before any file is written. Writing files by shell is gated like the Write tool.",
         )
     )
+
+
+def after_edit_lines(path: Path, session_cwd: str | None) -> list[str]:
+    """What the agent should know about a file it just changed: the recorded decisions that govern it (the
+    repo's own ADRs, then the workspace's), and the files that import it."""
+    ctx = C.detect(path.parent, session_cwd)
+    if ctx.level not in ("repo", "standalone") or ctx.repo is None:
+        return []
+    lines = []
+    for base in (ctx.repo, ctx.workspace):
+        if base is None:
+            continue
+        try:
+            rel = path.resolve().relative_to(base.resolve()).as_posix()
+        except ValueError:
+            continue
+        lines.append(AD.note(base, rel))
+    rel = path.resolve().relative_to(ctx.repo.resolve()).as_posix()
+    lines.append(DP.note(ctx.repo, rel))
+    return [x for x in lines if x]
+
+
+def cmd_after_edit(_a) -> None:
+    """After an edit: the decisions that govern the edited file and the files that import it. Adds context only;
+    never blocks."""
+    full = hook_input()
+    paths, understood = G.edit_targets(full)
+    if not understood:
+        return
+    lines: list[str] = []
+    for path in paths[
+        :3
+    ]:  # one apply_patch can touch many files; the first few are enough to say
+        lines += after_edit_lines(path, G.session_cwd(full))
+    if lines:
+        out(G.context(full, "PostToolUse", "[groundwork] " + " ".join(lines)))
 
 
 def cmd_gate_bash(_a) -> None:
@@ -935,7 +975,7 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-GITIGNORE = "active\nbypass.json\nbypass.log\ndiscovery.json\n"
+GITIGNORE = "active\nbypass.json\nbypass.log\ndiscovery.json\ncodemap-cache.json\n"
 
 
 def scaffold_at(ctx: C.Ctx, dry: bool = False) -> list[str]:
@@ -990,11 +1030,14 @@ def scaffold_at(ctx: C.Ctx, dry: bool = False) -> list[str]:
         gi = base / ".groundwork" / ".gitignore"
         if not gi.exists():
             _write(gi, GITIGNORE)
-        elif "discovery.json" not in gi.read_text(encoding="utf-8"):
-            gi.write_text(
-                gi.read_text(encoding="utf-8").rstrip("\n") + "\ndiscovery.json\n",
-                encoding="utf-8",
-            )
+        else:  # add what a newer version ignores, keep the rest
+            have = gi.read_text(encoding="utf-8")
+            missing = [x for x in GITIGNORE.split() if x not in have.split()]
+            if missing:
+                gi.write_text(
+                    have.rstrip("\n") + "\n" + "\n".join(missing) + "\n",
+                    encoding="utf-8",
+                )
         if "standard" not in C.read_config(base):
             C.write_config(base, standard=C.STANDARD_VERSION)
     return made
@@ -2270,6 +2313,7 @@ HOOKS = (
     "gate",
     "gate-bash",
     "skill-notice",
+    "after-edit",
     "stop-brevity",
     "alert-stop",
     "alert-question",
@@ -2299,6 +2343,7 @@ def main() -> None:
         ("gate", cmd_gate),
         ("gate-bash", cmd_gate_bash),
         ("skill-notice", cmd_skill_notice),
+        ("after-edit", cmd_after_edit),
         ("stop-brevity", cmd_stop_brevity),
         ("alert-stop", cmd_alert_stop),
         ("alert-question", cmd_alert_question),

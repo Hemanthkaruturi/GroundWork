@@ -1233,6 +1233,14 @@ def check_adrs(ctx: C.Ctx, r: Report) -> None:
             r.err("GW017", p, b)
         if meta.get("id") and not AD.indexed(index, meta["id"]):
             r.warn("GW018", p, "not listed in DECISIONS/README.md (needs a table row)")
+        if str(meta.get("status") or "").strip() != "superseded":
+            for e in AD.unmatched(AD.home(ctx).parent, meta):
+                r.warn(
+                    "GW133",
+                    p,
+                    f"touches: {e} names nothing that exists",
+                    "the code moved or was removed: point `touches:` at where it lives now, or drop the entry",
+                )
         if C.PLACEHOLDER.search(text):
             r.warn("GW018", p, "ADR is unfinished (unresolved markers)")
             continue

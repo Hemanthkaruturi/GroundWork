@@ -11,9 +11,9 @@ GroundWork is a plugin for Claude Code, Codex and Devin. It makes the agent foll
 | | |
 | --- | --- |
 | 20 skills | one for each step of the path, plus resume, refresh, bugs, ownership, code layout, code quality, baseline, plain writing and feedback |
-| 10 hooks | the gate before edits and shell commands, session awareness, reminders, reply length, and optional alerts when the agent waits for you |
-| 88 numbered rules | checked with no AI and no network, on a laptop, in a git hook and in CI |
-| 389 automated tests | the whole lifecycle, and every rule has a test that breaks exactly that rule |
+| 11 hooks | the gate before edits and shell commands, session awareness, reminders that point at the code a request is about, a note after each edit on what it can break, reply length, and optional alerts when the agent waits for you |
+| 95 numbered rules | checked with no AI and no network, on a laptop, in a git hook and in CI |
+| 493 automated tests | the whole lifecycle, and every rule has a test that breaks exactly that rule |
 | 3 coding agents | Claude Code, Codex (CLI) and Devin (CLI and Desktop), from the same plugin |
 | 3 platforms | Linux, macOS and Windows, tested on Python 3.10 and 3.12 |
 | 0 network calls | it runs on your machine, collects nothing and sends nothing; feedback is a link you choose to open |
@@ -44,8 +44,10 @@ Every feature, in one line, with where to see it.
 | **Handover** | A standard pack so the next person or agent continues without guessing | 5.26 |
 | **Ownership and accountability** | Who requested, owns, built, deployed and supports every item, and whom to call | 5.11 |
 | **Documents that stay true** | Freshness tracking flags stale documents, including the workspace ones | 5.12 |
-| **Code layout** | One decision per repo: the standard folders (business logic, connectors to outside systems, entry points, settings), or keep the existing structure. Never migrated without asking | 5.30 |
+| **Code layout** | One decision per repo: the standard folders (business logic, connectors to outside systems, entry points, settings), or keep the existing structure. Never migrated without asking. Python, JavaScript/TypeScript, Go and Rust are read | 5.30 |
 | **Code map** | `CODEMAP.md` in every repo, generated from the code: which folder holds what, where outside systems are called, where settings are read. Shown in brief at every session start, and created when work starts if missing | 5.31 |
+| **Pointers and impact** | Each request comes with the few files and folders it is about. After each edit, the agent is told which files import the one it changed, so it checks them | 5.31 |
+| **Decisions tied to code** | An ADR names the code it governs; an agent that edits that code is shown the decision and told to ask before going against it | 5.31 |
 | **Credentials** | Secrets come only from environment variables (locally `.env`, git-ignored); a committed `.env` or a pasted key is caught | 5.32 |
 | **Code quality** | One recorded toolchain per repo (formatter, linter, types, tests), run by `verify`, plus ten coding rules every agent reads in AGENTS.md | 5.33 |
 | **Onboarding existing projects** | `init` gathers evidence, `doctor` shows how far the project is from the standard | 5.14, 5.18 |
@@ -53,6 +55,7 @@ Every feature, in one line, with where to see it.
 | **As-built contracts and evidence-led bootstrap** | Discovery finds routes, commands, schemas, API docs and rule-shaped lines; a surface others consume becomes a contract with named provider and consumer reviewers | 5.34 |
 | **Baselines for existing behaviour** | What the code already does becomes approved specs; legacy specs are imported and classified, never rewritten; later features extend or amend them and bugs can cite them; the files a baseline cites are watched for drift | 5.34 |
 | **Alerts when the agent waits for you** | A sound, a desktop notification and a short spoken phrase when a document is ready for approval, a question is asked, or a handover is written. Off until you turn it on | 5.35 |
+| **GroundWork Lens support** | One export gives a dashboard the whole state, with no parsing and no AI; people who don't code file requests that become RFCs or bug records; documents name their approvers | 5.38 |
 | **Feedback about GroundWork** | When GroundWork gets in the way or fails, the agent writes a short report with the project's names, paths, people and code removed, and gives you a link to GitHub with the issue form filled in. Nothing is sent unless you press Submit | 5.37 |
 | **Enforcement dial and emergency bypass** | Block, warn or off, and a logged 60-minute bypass for real emergencies | 5.27 |
 | **Git hook and CI** | The same check on every commit and every pull request | 5.2, 5.13, 5.28 |
@@ -110,12 +113,13 @@ Fix *where* things live, *what* each document contains, and *who* approves. Leav
 ### Structure everyone shares
 - **Two levels, plus standalone.** A *workspace* holds the product-level truth (project brief, architecture, rules, contracts, cross-repo decisions). Each *repo* holds its own code, specs, internals and decisions: a change in one repo has a repo RFC; a change across repos has a workspace RFC and, under it, one repo RFC per repo that links up to it. A single repo with no workspace above it is *standalone* and carries both sets of documents. The agent always knows which level it is on, and a directory that is neither is *unknown*: nothing may be built there.
 - **Standard documents:** `PROJECT`, `ARCHITECTURE`, `CONSTITUTION` (the non-negotiable rules), `AGENTS`, RFCs, contracts, specs, plans, tasks, evals, bug records, handovers.
-- **A written standard** (`STANDARD.md`) with 88 numbered rules. `groundwork check` verifies them with no AI and no network, so it runs the same on a laptop, in a git hook and in CI.
+- **A written standard** (`STANDARD.md`) with 95 numbered rules. `groundwork check` verifies them with no AI and no network, so it runs the same on a laptop, in a git hook and in CI.
 
 ### Every repo looks the same inside
-- **A standard code layout.** Business logic lives in `core/`. Code that talks to an outside system (an LLM, a database, an HTTP API, a queue, email) lives in `connectors/`, one folder per system. Routes, commands and workers live in `entrypoints/`, and settings are read only in `config/`. A small wiring file plugs connectors into core. There are profiles for services, command-line tools, web front ends and libraries.
+- **A standard code layout.** Business logic lives in `core/`. Code that talks to an outside system (an LLM, a database, an HTTP API, a queue, email) lives in `connectors/`, one folder per system. Routes, commands and workers live in `entrypoints/`, and settings are read only in `config/`. A small wiring file plugs connectors into core. There are profiles for services, command-line tools, web front ends and libraries, and the checks read Python, JavaScript/TypeScript, Go and Rust.
 - **Your structure is respected.** An existing repo is asked once: migrate to the standard layout, or keep its current structure. If it keeps it, nothing moves and new code follows the patterns already there. Moving code only ever happens as planned, approved work.
 - **A code map in every repo.** `CODEMAP.md` is generated from the code, whatever the layout decision. People and agents read it to find code instead of searching the whole codebase.
+- **Pointers and impact, when they matter.** Each request comes with the few files and folders it is about, matched from the code map. After each edit, the agent is told which files import the one it changed, and which recorded decision governs it.
 - **Checked with no AI.** `groundwork check` warns when code breaks the layout, or when the map no longer matches the code.
 - **The same quality bar for every agent.** Each repo records one toolchain, either GroundWork's standard one or its own tools, and `groundwork.py verify` runs it after every task. Ten coding rules target the mistakes agents make most: duplication, over-engineering, swallowed errors, unchecked input, invented packages. They live in AGENTS.md, which other agents read too.
 - **Secrets stay out of git.** Code reads credentials only from environment variables, which locally come from a git-ignored `.env`. A committed `.env` is an error. A key pasted into code is caught, and the check never shows its value.
@@ -125,6 +129,7 @@ Fix *where* things live, *what* each document contains, and *who* approves. Leav
 - **Nothing is guessed.** Unknowns become visible markers that block approval.
 - **Changes go up only through an amendment.** If planning finds a problem in the spec, the agent shows the evidence, *you* pick the reading, the spec gets a dated "what changed and why" line, you re-approve, and the plan is re-checked against the new spec.
 - **A dial, not a wall.** Enforcement can be `block`, `warn` or `off` per repo, and a human can lift the gate for an hour in an emergency. Every bypass is logged.
+- **Requests from anyone.** A product owner can ask for a feature or report a bug without opening the repo (from GroundWork Lens). The request is kept as written, and the agent turns it into an RFC or a bug record through the normal interview.
 - **Alerts, if you want them.** The agent can ring when it waits for you: a document ready for approval, a question, a finished handover. Each person turns this on for themselves.
 
 ### Rules the team agreed, written down and checked
@@ -220,6 +225,12 @@ ERROR   GW032  shop-api/specs/001-product-search/tasks.md: FR-2 is not covered b
 warning GW023  shop-api/specs/001-product-search/spec.md: FR-2 is not proven by any acceptance criterion
 ```
 The second and third lines are traceability: every requirement needs a task and a test scenario (see 5.23).
+
+A draft that still holds the template's guidance comments is flagged before anyone is asked to review it, and the write-rfc and write-spec skills clear it first *(real output)*:
+```
+warning GW132  DECISIONS/RFC-0001-order-export.md: 3 of the template's guidance comment(s) (<!-- ... -->) are still in the draft
+         → fill the section, then delete the comment before asking anyone to review
+```
 
 ### 5.3 The gate: no code before an approved spec
 The agent tries to write `src/search.py` while the spec is still a draft *(real output)*:
@@ -857,6 +868,19 @@ A new repo skips the question: `groundwork.py layout init --profile service --cr
 
 Web front ends add `pages/` and `components/`, and components never fetch data themselves. Libraries never read env vars at all. Folders called `utils`, `helpers`, `common` or `misc` are flagged, because the name says nothing about what they hold.
 
+**Python, JavaScript/TypeScript, Go and Rust are read.** `stock-sync`, a small Rust service, gets the same question. From its `Cargo.toml` (axum) the tool guesses the service profile and the `src` root, and maps `src/config`, `src/connectors` and `src/core` to their roles. After the migration is recorded, the check reads its `use` paths and the paths written out in the code *(real output)*:
+```
+warning GW102  src/core/stock.rs: line 1: core/ imports connectors/ (crate::connectors::warehouse::fetch_levels), which the service profile forbids
+         → core/ may import: prompts. Define an interface in core and let the wiring file plug the connector in
+warning GW103  src/core/stock.rs: line 5: core/ uses reqwest, which talks to an outside system
+         → move that call into src/connectors/<system>/ behind an interface core defines
+warning GW105  src/core/stock.rs: line 4: core/ reads environment variables
+         → read settings once in config/ and pass them in
+```
+A crate's `main.rs`, `lib.rs`, `build.rs`, `bin/` and `examples/` are wiring, and `tests/` and `benches/` are tests. Code in other languages (Java, C#, Ruby …) is counted and shown in the code map, but its imports are not read.
+
+**Build output is not your code.** A file whose first kilobyte carries a generator's mark (`@generated`, `DO NOT EDIT`), a `.min.js` or `.bundle.js` bundle, or the JavaScript loader beside a `.wasm` module is skipped by the layout checks, the code map and quality. Anything else a tool writes into the tree is recorded once with `layout map --generated <folder>`, in either mode. `layout init|keep|map --dry-run` shows what would change and writes nothing, and a forced profile switch lists the code it would leave outside every role folder.
+
 ### 5.31 The code map: where everything is, in every repo
 Whatever the layout decision, `groundwork init` writes `CODEMAP.md` from the code. Part of `shop-api`'s map *(real output)*:
 ```
@@ -885,7 +909,32 @@ CODE MAP: CODEMAP.md lists where each kind of code lives - read it before search
 ```
 A repo onboarded before the map existed gets one the moment work starts: `new-feature`, `new-bug` and `activate` write it when it is missing.
 
-The map knows when it is wrong. Adding a file to a known folder changes nothing. A new folder, a moved one, or a new outside system makes `check` report the map as out of date. `groundwork.py codemap` regenerates it and keeps every description, and only the new folder needs describing.
+The map knows when it is wrong. Adding a file to a known folder changes nothing. A new folder, a moved one, or a new outside system makes `check` report the map as out of date. `groundwork.py codemap` regenerates it and keeps every description, and only the new folder needs describing. Checking that the map is current costs almost nothing: the last result is kept in `.groundwork/codemap-cache.json` (git-ignored) under the code files' names, sizes and times, so the code is read again only when something moved. On a 942-file repo the check went from 1.4 s to 0.02 s.
+
+**Pointers with every request.** The session start shows the map once, but a request made an hour later still needs to know which folder it is about. So the words of each request are matched against the map and the code's file names, and the best few places go to the agent with the request. A rare word, such as a folder or library name, counts more than a common one, and a match in a name more than one in a description. Ravi writes "Customers in the EU see the wrong pricing at checkout, can you look into it?" and the agent gets *(real output)*:
+```
+CODE MAP POINTERS for this request (matched from CODEMAP.md and file names; open these before searching):
+`src/shop_api/services/pricing.py`; `tests/test_pricing.py`; `src/shop_api/services/` holds order rules, pricing and the search query.
+```
+A short reply such as "yes" gets nothing, and build output is never pointed at. It is plain word matching, with no model and no network.
+
+**What an edit can break.** An agent sees the file it edited, not the files that call it. After every edit, a hook names the files that import the edited one, split into code and tests. It reads Python, JavaScript/TypeScript, Go and Rust imports, including a Rust item handed on with `pub use` from its parent module. It only adds information and never blocks. On a very large repo it stops after two seconds and says the list may be short.
+
+**Decisions that follow the code.** An ADR can list the files, folders or globs it governs in `touches:`. `shop-api` recorded that prices are whole cents (ADR-0001, `touches: [src/shop_api/services/pricing.py, …]`). When the agent edits `pricing.py`, it is told both things at once *(real output)*:
+```
+[groundwork] `src/shop_api/services/pricing.py` is governed by ADR-0001 (recorded): Prices are whole cents.
+It says: Every price is an integer number of cents; never a float. If this edit goes against that decision, stop
+and ask the user before going on: a recorded decision changes only with their say, through a new RFC or an ADR
+that supersedes it. Read the ADR if unsure. `src/shop_api/services/pricing.py` is imported by 2 file(s):
+`src/shop_api/services/orders.py`, `src/shop_api/services/search.py`; tested by `tests/test_pricing.py`. If this
+edit changed a name, a signature or what it returns, check those files still work with it, and run the tests that
+cover them before calling the work done.
+```
+Only accepted and recorded decisions are shown; a proposed or superseded one is not. When code moves and a `touches:` entry no longer names anything, `check` says so *(real output)*:
+```
+warning GW133  DECISIONS/ADR-0001-prices-in-cents.md: touches: src/shop_api/services/discounts/ names nothing that exists
+         → the code moved or was removed: point `touches:` at where it lives now, or drop the entry
+```
 
 ### 5.32 Credentials: from the environment, never in git
 Every repo gets the same rule: code reads secrets only from environment variables. Locally they come from `.env`, and in production the platform sets them, so the code is the same in both. `groundwork init` makes sure `.env` can't be committed, and says so *(real output)*:
@@ -929,7 +978,7 @@ Commands the repo's files show (evidence, not a decision):
   lint    make lint
   test    make test
 ```
-Meena keeps the team's own tools, so no file is reformatted. A new repo instead gets GroundWork's standard toolchain: ruff, mypy and pytest for Python; prettier, eslint and tsc for TypeScript (plus Next.js's own lint rules in a Next.js app); golangci-lint and go test for Go. Its configs ship with the plugin. The formatter is kept off GroundWork's own documents through `.prettierignore`, because approvals hash their exact text and a reformat would make approved specs stale; `quality ignore` adds those lines to a repo that already uses prettier. The configs and `verify` also skip the agents' own folders (`.claude`, `.codex`, `.agents`, `.devin`), so the engine a project install copies there is never linted or reformatted. In a new repo with no code yet, `quality init --create` records the toolchain and writes no configs; run it again once code exists, and it adds them without `--force`. Either way, after every task the agent runs `groundwork.py verify`, and a task can't be marked done while it fails *(real output)*:
+Meena keeps the team's own tools, so no file is reformatted. A new repo instead gets GroundWork's standard toolchain: ruff, mypy and pytest for Python; prettier, eslint and tsc for TypeScript (plus Next.js's own lint rules in a Next.js app); golangci-lint and go test for Go; `cargo fmt`, `cargo clippy` and `cargo test` for Rust (no config needed). Its configs ship with the plugin. The formatter is kept off GroundWork's own documents through `.prettierignore`, because approvals hash their exact text and a reformat would make approved specs stale; `quality ignore` adds those lines to a repo that already uses prettier. The configs and `verify` also skip the agents' own folders (`.claude`, `.codex`, `.agents`, `.devin`), so the engine a project install copies there is never linted or reformatted. In a new repo with no code yet, `quality init --create` records the toolchain and writes no configs; run it again once code exists, and it adds them without `--force`. Either way, after every task the agent runs `groundwork.py verify`, and a task can't be marked done while it fails *(real output)*:
 ```
 PASS  lint    make lint  (0.0s)
 FAIL  test    make test  (0.0s)
@@ -939,6 +988,8 @@ FAIL  test    make test  (0.0s)
 verify: 1 passed, 1 failed — fix them; never weaken a rule to pass.
 ```
 The agent may not make it green by switching a rule off, adding an ignore comment or skipping a test. CI runs the same command.
+
+A repo with browser tests gets an `e2e` step: its `test:e2e` script, or Playwright or Cypress when their config exists. Other languages (Java, C#, Ruby …) are counted, and `quality` names them as having no default; their commands are recorded with `quality set`. `quality init|keep --dry-run` shows what would be recorded and writes nothing.
 
 `quality init` and `quality keep` also write a *Code quality* section into AGENTS.md: the commands, plus ten coding rules aimed at those known faults. AGENTS.md is read by most coding agents, with or without the plugin, so everyone works to the same bar *(illustration, first rules)*:
 ```
@@ -971,6 +1022,8 @@ DOCUMENTATION REVIEW (references, not work to build; baseline skill): 14 importe
   - 001-clients-and-tenants — imported — awaiting classification
   …
 ```
+A spec written before GroundWork that was never imported (no `rfc:`, no `origin:`) is treated as a reference too. `check` doesn't fail it for missing plan, tasks or evals; one GW131 warning per repo names such specs and points at `adopt-specs`, and `status` doesn't list them as waiting on you. Work classified as *planned* is held to the full path again.
+
 A repo with no specs gets a **capability inventory** instead: the agent proposes capabilities from the code and docs, the user corrects the boundaries and picks which to baseline now, and the rest stay visible as *deferred* in a generated table in `specs/README.md` (`groundwork.py capability` records them, `capabilities` rebuilds the table and keeps its Notes column). For each selected capability the agent reads the code, interviews the user about purpose, intent and what must be preserved, and writes the baseline (`groundwork.py new-baseline <slug>` creates it) with an evidence table (which file, by its path from the repo root, which test, inspected or executed) and a *Known discrepancies* list for guarantees the code currently breaks. A defect is never written down as the requirement. Approval is one human command for several documents; if any fails its check, none is recorded *(illustration)*:
 ```
 /groundwork-specflow:approve specs/002-case-search/spec.md specs/003-billing/spec.md
@@ -1074,13 +1127,29 @@ The link opens GroundWork's issue form on GitHub with every field filled in. Rav
 
 **What is not feedback.** A bug in the project's own code goes to the `fix-bug` skill, and GroundWork working as designed (an unapproved spec blocking code) is the point, not a fault. Tested live in Claude Code: a broken function described as "not working as expected" was treated as project work, and a blocked edit was explained, with no feedback draft in either case.
 
+### 5.38 GroundWork Lens: the state for people who don't open the repo
+Leads and product owners rarely read repo folders. GroundWork Lens is a separate web view for them. The plugin gives it everything it needs, so Lens never parses a document and needs no AI, and the plugin itself still makes no network calls.
+
+**One export.** `groundwork.py export --json` gives the whole repo or workspace state: every feature, bug, RFC, contract and request, with its stage in plain words, who it waits on, named approvals, git dates, health, and one sentence saying what moves it on. For the RFC Ravi has just started *(real output, shortened)*:
+```
+"id": "RFC-0001", "kind": "rfc", "title": "Order Export", "from_request": "REQ-0001",
+"state_plain": "Being discussed", "next_action": "Finish the RFC, then ask for sign-off."
+```
+Only documents a person can act on are listed as waiting for approval. Plans, tasks and finished features are not, so a repo of finished work doesn't show a wall of documents nobody can sign.
+
+**Requests from anyone.** Priya, who doesn't code, asks for an order export. Her request is saved as written, never as a draft RFC: `groundwork.py new-request --kind feature` writes `requests/REQ-0001-export-orders-to-csv.md`, with what is needed and for whom, what "done" would look like, and why now. `groundwork.py answer REQ-0001` records her answers to the agent's questions. The agent then runs the normal interview, and `new-rfc order-export --from-request REQ-0001` links the two, so the request reads `status: converted`, `converted_to: RFC-0001` *(real output)*. A bug report works the same way with `new-bug --from-request`.
+
+**Named approvers.** A document can list who must approve it in `approvers:`. `approve --who` records each one, `--expect-hash` refuses if the text changed since the person read it, and `--change-note` re-approves an edited document and writes its Changes line in one step. `--json` gives the result to a program.
+
+**Who is waiting.** A task only a person can do, such as a manual test, names them in a `Waiting on:` line. `check` warns when such a task names nobody, or when that person or a named approver is not in PROJECT.md's people table (GW127–GW130).
+
 ## 6. How it helps
 
 | If you are… | You get… |
 | --- | --- |
 | **A developer** | Clear specs before you code. Fewer rework loops. Know who to call. Pick up a colleague's half-done work. A contract when your change touches another repo. One `verify` command that says whether your change is done. |
-| **A tech lead** | Consistent structure across repos and agents, down to where the code lives. Decisions recorded with reasons. Team rules written in a constitution and checked in every change. The same formatter, linter, type checker and tests in every repo, whichever agent wrote the code. A check that runs in CI. |
-| **A product owner** | The agent must ask before it builds. Written requirements you can approve. Traceability from request to release. |
+| **A tech lead** | Consistent structure across repos and agents, down to where the code lives. Decisions recorded with reasons, and shown to any agent that edits the code they govern. Team rules written in a constitution and checked in every change. The same formatter, linter, type checker and tests in every repo, whichever agent wrote the code. A check that runs in CI. |
+| **A product owner** | The agent must ask before it builds. Written requirements you can approve. Traceability from request to release. Ask for a feature or report a bug without opening the repo, and see what waits on you. |
 | **Support / on-call** | One command to find the owner, implementer, deployer and support contact. |
 | **A new joiner** | Read the project brief, the architecture and the code map. Handover packs. No archaeology. |
 | **A team of several repos** | Contracts and sign-offs for changes that cross repos. Dependencies that block the right work at the right time. |
@@ -1131,7 +1200,7 @@ The step-by-step version is in `docs/manual-testing.md`.
 | `plain-writing` | Keeps replies and documents short, plain and decision-first |
 | `groundwork-feedback` | Writes a report about GroundWork itself, with project details removed, and a pre-filled GitHub issue link the user can send |
 
-**10 hooks:** three at session start (the project's state, the code map and in-flight work; then the rules in two parts, so each stays under Claude Code's 10,000-character limit for one hook's message; a resumed session gets the state again but not the rules), every prompt (triage and style reminder), before edits and before shell commands (the gate, which can only deny and never approves anything), when another skill loads, at reply end (optional length limit), and two alert hooks, at reply end and before a question, that stay silent unless you turned alerts on. The same hook file serves Claude Code, Codex and Devin. Its matchers name every agent's tools.
+**11 hooks:** three at session start (the project's state, the code map and in-flight work; then the rules in two parts, so each stays under Claude Code's 10,000-character limit for one hook's message; a resumed session gets the state again but not the rules), every prompt (triage, style reminder and pointers into the code), before edits and before shell commands (the gate, which can only deny and never approves anything), after each edit (the files that import the edited one and the decisions that govern it; it only informs), when another skill loads, at reply end (optional length limit), and two alert hooks, at reply end and before a question, that stay silent unless you turned alerts on. The same hook file serves Claude Code, Codex and Devin. Its matchers name every agent's tools.
 
 **Commands you type:** `/groundwork-specflow:approve` (one or more documents), `/groundwork-specflow:bypass` (emergencies, logged), `/groundwork-specflow:change` (a standalone change such as a package upgrade, logged), `/groundwork-specflow:status`, `/groundwork-specflow:send-feedback` (a report about GroundWork, 5.37). They are the same in Claude Code and Devin. In Devin, only the user can run them. In a Devin project installed without the plugin system (5.29), they have no prefix: `/approve`, `/bypass`, `/change`, `/status`, `/send-feedback`. Codex has no plugin slash commands, so there they are typed with `$`: `$source-command-approve`, `$source-command-bypass`, `$source-command-change`, `$groundwork-specflow:source-command-status` and `$groundwork-specflow:source-command-send-feedback` with the plugin, or `$approve`, `$bypass`, `$change`, `$status` and `$send-feedback` in a project install (5.36).
 
@@ -1140,24 +1209,25 @@ The step-by-step version is in `docs/manual-testing.md`.
 | Command | Purpose |
 | --- | --- |
 | `init` (`--dry-run`, `--retrofit`, `--as repo\|workspace`), `doctor` | onboard a project; show its stage and next steps |
-| `check`, `check --strict`, `check --json` | verify the 88 rules |
+| `check`, `check --strict`, `check --json` | verify the 95 rules |
 | `status`, `board`, `note`, `activate` | where things stand, what is in flight, where work stopped |
 | `change` | records a change made to a built feature in its `changes.md`, or (`--standalone`) completes a standalone change in `specs/changes.md` |
-| `new-rfc`, `new-feature`, `new-bug`, `activate-bug`, `plan-sync [NNN-slug]` | create documents; switch the active bug; pin a feature's plan to its approved spec (the active feature by default) |
+| `new-rfc` (`--parent`, `--from-request`), `new-feature`, `new-bug` (`--from-request`), `activate-bug`, `plan-sync [NNN-slug]` | create documents; switch the active bug; pin a feature's plan to its approved spec (the active feature by default) |
 | `new-contract` (`--as-built`), `new-adr` (`--rfc` or `--retrospective`) | a contract with named reviewers; a decision record after an RFC, or one found in existing code |
 | `adopt-specs`, `adopt-specs --classify`, `new-baseline`, `capability`, `capabilities` | import legacy specs and classify them; write a baseline spec; record capabilities and rebuild their table |
-| `approve`, `bypass`, `bypass --change` | human sign-off (several documents at once, all or none), the emergency bypass, and opening a standalone change |
+| `approve` (`--who`, `--expect-hash`, `--change-note`, `--json`), `bypass`, `bypass --change` | human sign-off (several documents at once, all or none, by named approvers), the emergency bypass, and opening a standalone change |
+| `export --json`, `new-request`, `answer` | the whole state for GroundWork Lens or any other tool; requests from people who don't code, and their answers |
 | `deps`, `who`, `record` | relations, responsibility, and recording who did what |
 | `fresh`, `confirm`, `confirm --baseline` | detect stale documents and baselines whose sources changed; record that a person checked them |
 | `alerts on\|off\|status\|test`, `alerts voice on\|off` | your own alert setting, for every project |
 | `feedback` (`--title`, `--happened`, `--expected`, `--where`, `--user-words`, `--platform`, `--json`) | a report about GroundWork with project details removed, saved outside the project, and a pre-filled GitHub issue link |
 | `hooks install`, `hooks status`, `hooks uninstall` | manage the git hook, with `--vendor`, `--pre-push`, `--strict` |
 | `submodules`, `submodules init` (`--dry-run`), `submodules skip` | put the workspace in git with its repos as submodules (nothing moves), or keep it a plain folder |
-| `layout`, `layout init`, `layout keep`, `layout map` | show or record the repo's code layout: standard folders, or keep the existing structure |
-| `quality`, `quality init`, `quality keep`, `quality set`, `quality ignore`, `verify` (`--fix`, `--step`) | record the repo's code quality toolchain; run format, lint, types and tests |
+| `layout`, `layout init`, `layout keep`, `layout map` (`--generated`, `--dry-run`) | show or record the repo's code layout: standard folders, or keep the existing structure; mark build output |
+| `quality`, `quality init`, `quality keep`, `quality set`, `quality ignore`, `verify` (`--fix`, `--step`) | record the repo's code quality toolchain; run format, lint, types, tests and browser tests |
 | `codemap`, `codemap --check` | write `CODEMAP.md` (where each kind of code lives) from the code; check it is current |
 
-**Quality:** 389 automated tests cover the whole lifecycle, on Linux, macOS and Windows, on Python 3.10 and 3.12. Every numbered rule has a test that breaks exactly that rule.
+**Quality:** 493 automated tests cover the whole lifecycle, on Linux, macOS and Windows, on Python 3.10 and 3.12. Every numbered rule has a test that breaks exactly that rule.
 
 **Privacy:** it runs locally, makes no network requests, has no telemetry, and never uses, stores or sends credentials. The key check reports only where a key is, never the key itself, and never opens `.env`. Feedback is a draft and a link: nothing is sent unless the person opens the link and presses Submit. See `PRIVACY.md`.
 
@@ -1170,7 +1240,8 @@ The step-by-step version is in `docs/manual-testing.md`.
 - It works with **Claude Code**, **Codex** (CLI) and **Devin** (CLI and Desktop). Devin and Codex cloud sessions and the Codex IDE extension get no hook enforcement. In Codex, nothing is enforced until each person trusts the hooks in `/hooks`. Codex support relies on Codex reading Claude-format plugins, which Codex doesn't document. The engine is agent-neutral, so other agents can get a thin adapter.
 - The coding rules are instructions, and agents can still slip. The linters, type checkers and tests run by `verify` are what actually hold the line, so a repo is only as strict as the tools it records. `verify` runs those tools, so they must be installed where it runs.
 - The key check looks for well-known key formats (Anthropic, OpenAI, AWS, GitHub, Slack, Google, Stripe, private keys). It doesn't find passwords or keys in unknown formats; use a dedicated secret scanner for that.
-- The code layout checks read imports as text, for Python, JavaScript/TypeScript, Go and Rust only. They can miss an unusual import or flag the odd false one, which is why they are warnings. Code in other languages is not checked and does not appear in the code map.
+- The code layout checks and the after-edit list read imports as text, for Python, JavaScript/TypeScript, Go and Rust only. They can miss an unusual import (a dynamic import, a path alias they don't know, a Rust `pub use` more than one level up or a glob re-export) or flag the odd false one, which is why the checks are warnings and the list never blocks. Code in other languages is counted and shown in the code map, but its imports are not read.
+- Request pointers are word matching. A request phrased in words the code and the map don't use gets no pointers, or weak ones; the agent then searches as before.
 - Feedback removes the names GroundWork can see (folders, features, RFCs, bugs, people in PROJECT.md, the git identity) and common shapes (paths, emails, URLs, keys, code). It can't recognise a client or product name it has never seen, so a name typed only in free text can get through. That is why the person reads the draft before sending, and the issue form asks them to confirm. Sending needs a GitHub account, and the issue is public.
 - It adds steps. That is the point, but tiny fixes need the human-run bypass.
 
@@ -1281,4 +1352,4 @@ Full reference: `plugins/groundwork-specflow/STANDARD.md`. Hands-on scenarios: `
 - Hook enforcement in Devin and Codex cloud sessions and the Codex IDE extension, once they run plugin hooks.
 - A native Codex plugin manifest, so Codex support no longer depends on its reading Claude-format plugins.
 - Automatic checks that each repo still honours the contract version it pinned.
-- A dashboard view of the work board and ownership map.
+- GroundWork Lens: a web view of the work board, approvals and requests for people who don't open the repo. The engine's side (`export --json`, requests, named approvals) is in place.

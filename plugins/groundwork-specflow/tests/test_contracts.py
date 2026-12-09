@@ -120,6 +120,48 @@ class Contracts(CheckBase):
         ).stdout
         self.assertNotIn("CONTRACTS/api-http.md", ctx)  # no longer awaiting anyone
 
+    def test_sole_reviewer_can_sign_off_alone(self):
+        """Issue #21: the advice and GW045 agree on how one person signs off a contract."""
+        p = self.contract()
+        fill(p)
+        import groundwork_core as C
+
+        def fm(**kv):
+            p.write_text(C.set_fm(p.read_text(encoding="utf-8"), kv), encoding="utf-8")
+
+        def gw045():
+            return [f for f in check(self.ws)[2] if f["id"] == "GW045"]
+
+        # two different people: 2 is the floor, and the advice says how a sole reviewer qualifies
+        fm(provider_reviewer="Lead Person", consumer_reviewers="[Dev Two]")
+        out = ca(self.ws, "approve", str(p), "--as", "lead").stdout
+        self.assertIn("1 more sign-off(s) needed", out)
+        self.assertIn("name yourself as `provider_reviewer`", out)
+        self.assertNotIn(
+            "to 1 in its front matter and run", out.split("contract needs")[0]
+        )
+        fm(signoffs_required="1")
+        bad = gw045()
+        self.assertTrue(
+            any(
+                "at least 2" in f["message"] and "sole reviewer" in f["message"]
+                for f in bad
+            ),
+            bad,
+        )
+        # one person named for both sides (by name and by contact): 1 is allowed and approves
+        fm(signoffs_required="2", consumer_reviewers="[lead@example.com]")
+        out = ca(self.ws, "approve", str(p), "--as", "lead").stdout
+        self.assertIn(
+            "lower `signoffs_required: 2` to 1", out
+        )  # the advice check accepts
+        fm(signoffs_required="1")
+        self.assertEqual(gw045(), [])
+        self.assertIn("approved", ca(self.ws, "approve", str(p), "--as", "lead").stdout)
+        self.assertEqual(gw045(), [])
+        fm(signoffs_required="0")
+        self.assertTrue(any("at least 1" in f["message"] for f in gw045()))
+
     def test_metadata_and_shape_rules(self):
         p = self.contract()
         fill(p)

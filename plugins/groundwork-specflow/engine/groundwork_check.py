@@ -1262,7 +1262,7 @@ def check_contracts(ctx: C.Ctx, r: Report) -> None:
         meta = CT.governed(p)
         if not meta:
             continue
-        for b in CT.metadata_problems(p, meta):
+        for b in CT.metadata_problems(p, meta, ctx):
             r.err("GW045", p, b)
         st = C.doc_state(p, ctx)
         _approval_claims(r, st, "GW045")
